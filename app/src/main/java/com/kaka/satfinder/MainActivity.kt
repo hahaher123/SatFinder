@@ -117,8 +117,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        stopGps()
+        stopGps(quiet = true)
         stopCompass()
+        /* 释放 WebView：不 destroy 会泄漏整个 WebView 及其渲染进程 */
+        try {
+            if (::web.isInitialized) {
+                web.removeJavascriptInterface("SatBridge")
+                (web.parent as? ViewGroup)?.removeView(web)
+                web.destroy()
+            }
+        } catch (_: Exception) {}
         super.onDestroy()
     }
 
@@ -132,6 +140,25 @@ class MainActivity : AppCompatActivity() {
             return true
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    /**
+     * 手势返回（Android 10+ 全面屏手势）不产生 KEYCODE_BACK，只走 onBackPressed；
+     * 这里同样要先交给页面关闭全屏层（罗盘页/设置页），否则会直接把 App 退掉。
+     */
+    override fun onBackPressed() {
+        if (::web.isInitialized) {
+            val js = "(window.SatApp && window.SatApp.onBack && window.SatApp.onBack()) ? 1 : 0"
+            web.evaluateJavascript(js) { v ->
+                if (v == null || v.trim('"') != "1") {
+                    @Suppress("DEPRECATION")
+                    super.onBackPressed()
+                }
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            super.onBackPressed()
+        }
     }
 
     private fun runJs(js: String) {
@@ -151,6 +178,8 @@ class MainActivity : AppCompatActivity() {
             /* cached=0：真实定位，拿到后可以停止监听省电 */
             runJs("window.SatNative.onFix(${location.latitude},${location.longitude},$alt,$acc,'$provider',0)")
             status("已定位 · ${provider}${if (acc > 0) " ±${acc.toInt()}m" else ""}", "ok")
+            /* 真实定位到手，静默撤销监听省电（不覆盖上面刚设的成功状态） */
+            stopGps(quiet = true)
         }
 
         @Deprecated("Deprecated in Java")
@@ -169,7 +198,10 @@ class MainActivity : AppCompatActivity() {
                 val sec = (System.currentTimeMillis() - watchStartedAt) / 1000
                 if (sec >= 45) {
                     status("未拿到卫星定位（${sec}s）：请在室外开阔处等待几秒；或用「行政区选择」继续", "err")
-                    mainHandler.removeCallbacks(this); return
+                    mainHandler.removeCallbacks(this)
+                    /* 超时后收工，避免 App 挂后台还一直开着定位耗电（用户可再点「开始定位」重试） */
+                    stopGps(quiet = true)
+                    return
                 }
                 status("正在搜索卫星…（已 ${sec}s，首次定位在室内可能较慢）", "searching")
                 mainHandler.postDelayed(this, 5000)
@@ -271,12 +303,13 @@ class MainActivity : AppCompatActivity() {
         android.util.Log.d(TAG, "startGps: registered=$registered gpsRun=$gpsRunning netRun=$netRunning")
     }
 
-    private fun stopGps() {
+    private fun stopGps(quiet: Boolean = false) {
         if (gpsRunning || netRunning) {
             try { locationManager.removeUpdates(locListener) } catch (_: Exception) {}
             gpsRunning = false; netRunning = false
-            android.util.Log.d(TAG, "stopGps: 已撤销监听")
-            status("定位已停止", "idle")
+            android.util.Log.d(TAG, "stopGps: 已撤销监听 quiet=$quiet")
+            /* quiet=true 用于「拿到定位后自动收工」，不能把刚显示的成功状态覆盖掉 */
+            if (!quiet) status("定位已停止", "idle")
         }
     }
 
@@ -322,6 +355,11 @@ class MainActivity : AppCompatActivity() {
     }
     private val rvListener = object : SensorEventListener {
         override fun onSensorChanged(e: SensorEvent) {
+            /* 必须节流：SENSOR_DELAY_GAME 下 ROTATION_VECTOR 约 50Hz，
+               不节流等于每秒 50 次跨线程 evaluateJavascript，白烧 CPU */
+            val now = System.currentTimeMillis()
+            if (now - lastEmit < 40) return
+            lastEmit = now
             SensorManager.getRotationMatrixFromVector(R, e.values)
             SensorManager.getOrientation(R, orient)
             finishCompass()

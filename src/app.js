@@ -177,8 +177,10 @@ function webBeep(freq, ms) {
 function onFix(lat, lon, altM, accM, provider, cached) {
   const isCached = (cached === 1 || cached === '1');
   loc = { lat: lat, lon: lon, alt: altM || 0, acc: (typeof accM === 'number' ? accM : null), provider: provider || '', ts: Date.now(), src: 'gps', label: '手机 GPS', cached: isCached };
-  /* 缓存位置只是占位，继续等真实定位；真实定位拿到后才停止监听 */
-  if (!isCached) Src.stopGps();
+  /* 缓存位置只是占位，继续等真实定位；
+     真实定位到手后：原生环境由原生侧静默撤销监听（避免把状态覆盖成「定位已停止」），
+     web 兜底环境才需要在这里停掉 watchPosition */
+  if (!isCached && !Src.isNative) Src.stopGps();
   gpsChip(isCached ? '缓存位置 · 等待刷新' : ('已定位 · ' + (loc.acc !== null ? '±' + loc.acc.toFixed(0) + 'm' : 'GPS')), isCached ? 'idle' : 'live');
   setLocUI(); saveLoc(); renderAll();
 }
