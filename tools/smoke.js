@@ -164,9 +164,11 @@ function flush(ms) { return new Promise((r) => setTimeout(r, ms)); }
   assert($('deltaNum').textContent.indexOf('°') > 0, '偏差显示', $('deltaNum').textContent + ' / ' + $('deltaTxt').textContent);
 
   // 转到正对 -> 应进入对准状态
+  // 注意：方向角是带平滑的（让指针不抖），只喂一次会停在收敛途中（残差几度，随帧数波动）。
+  // 这里多喂几次确保收敛，否则断言会随机器快慢随机红。
   const targetAz = parseFloat($('cmpSub').textContent.match(/方位\s*([\d.]+)/)[1]);
-  win.SatNative.onCompass(targetAz, 30, 3);
-  await flush(300);
+  for (let i = 0; i < 10; i++) { win.SatNative.onCompass(targetAz, 30, 3); await flush(80); }
+  await flush(400);
   assert($('deltaBox').className.indexOf('lock') >= 0, '对准判定(lock)', $('deltaNum').textContent);
   assert(Math.abs(parseFloat($('tiltNum').textContent.match(/当前\s*(-?\d+)/)[1]) - 30) <= 1, '仰角读数', $('tiltNum').textContent);
 
@@ -175,6 +177,17 @@ function flush(ms) { return new Promise((r) => setTimeout(r, ms)); }
   await flush(20);
   assert($('compass').className.includes('hidden'), '罗盘页已关闭');
   assert(win.SatApp.onBack() === false, '无全屏页时返回 false（退出）');
+
+  console.log('== 定位按钮状态同步 ==');
+  /* 回归：「停止」按钮曾点了完全没反应 —— 定位成功后原生已自动撤销监听，
+     此时再点会走进 if (running) 静默返回。现在按定位阶段同步可用状态并总有反馈。 */
+  win.SatNative.onGpsStatus('正在搜索卫星…', 'searching', '自检:ok');
+  assert($('btnGpsStop').disabled === false, '搜索中：停止按钮可用');
+  assert($('btnGps').disabled === true, '搜索中：开始按钮置灰');
+  win.SatNative.onGpsStatus('已定位 · network ±30m', 'ok', '自检:ok');
+  assert($('btnGpsStop').disabled === true, '定位完成后：停止按钮置灰（避免点了没反应）');
+  assert($('btnGps').disabled === false, '定位完成后：开始按钮恢复可用');
+  assert($('gpsChip').textContent.indexOf('已定位') >= 0, 'chip 显示定位结果', $('gpsChip').textContent);
 
   console.log('== 设置 ==');
   $('btnSet').dispatchEvent(new win.Event('click'));

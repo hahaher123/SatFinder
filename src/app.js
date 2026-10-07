@@ -189,6 +189,12 @@ window.SatNative.onGpsStatus = function (st, code, diag) {
   gpsChip(st, code === 'ok' ? 'live' : (code === 'err' || code === 'denied' ? 'err' : 'idle'));
   if ($('gMeta')) $('gMeta').textContent = st;
   if ($('gDiag')) $('gDiag').textContent = diag ? ('自检：' + diag) : '';
+  /* 「停止」只在真正定位中才可用：否则用户点了没反应（已自动收工），会以为按钮坏了 */
+  const searching = (code === 'searching');
+  const b = $('btnGpsStop');
+  if (b) { b.disabled = !searching; b.style.opacity = searching ? '' : '.5'; }
+  const g = $('btnGps');
+  if (g) { g.disabled = searching; g.style.opacity = searching ? '.5' : ''; }
 };
 function onCompass(azDeg, elevDeg, accuracy) {
   cmp.az = azDeg; cmp.elevDev = elevDeg; cmp.acc = (typeof accuracy === 'number' ? accuracy : 3);
@@ -746,6 +752,8 @@ function bindUI() {
   $('btnLocSet').onclick = function () { Src.openLocationSettings(); };
   $('btnPermSet').onclick = function () { Src.openAppSettings(); };
   $('btnGpsStop').onclick = function () { Src.stopGps(); };
+  /* 初始态：还没开始定位，「停止」置灰（真正开始搜索时由 onGpsStatus 启用） */
+  $('btnGpsStop').disabled = true; $('btnGpsStop').style.opacity = '.5';
   $('btnManual').onclick = function () {
     const la = parseFloat($('mLat').value), lo = parseFloat($('mLon').value);
     if (!isFinite(la) || !isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) { alert('请填写正确的纬度(-90~90)、经度(-180~180)'); return; }
