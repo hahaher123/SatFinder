@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#1a6fd4">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>卫星对星助手</title>
+<link rel="manifest" href="manifest.json">
+<style>/*__CSS__*/</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">卫星对星助手</div>
+  <div class="tools">
+    <span class="chip idle" id="gpsChip">未定位</span>
+    <button class="iconbtn" id="btnSet" title="设置">⚙</button>
+  </div>
+</header>
+
+<nav class="tabs">
+  <button class="tab on" data-tab="gps">GPS 定位</button>
+  <button class="tab" data-tab="region">行政区选择</button>
+</nav>
+
+<main>
+
+  <!-- ========== 页签1：GPS 定位 ========== -->
+  <section class="pane" id="pane-gps">
+    <div class="card">
+      <h3>手机 GPS 位置</h3>
+      <div class="coord">
+        <div><span class="k">纬度</span><span class="v" id="gLat">--</span></div>
+        <div><span class="k">经度</span><span class="v" id="gLon">--</span></div>
+      </div>
+      <div class="btns">
+        <button class="btn primary" id="btnGps">开始定位</button>
+        <button class="btn" id="btnGpsStop">停止</button>
+      </div>
+      <div class="hint" id="gMeta">点击「开始定位」获取当前位置；定位成功后自动参与计算。</div>
+      <details class="fold">
+        <summary>手动输入坐标</summary>
+        <div class="btns" style="margin-top:8px">
+          <input type="number" id="mLat" placeholder="纬度 如 39.9042" step="0.0001">
+          <input type="number" id="mLon" placeholder="经度 如 116.4074" step="0.0001">
+        </div>
+        <div class="btns"><button class="btn" id="btnManual">使用此坐标</button></div>
+      </details>
+    </div>
+  </section>
+
+  <!-- ========== 页签2：行政区联动 ========== -->
+  <section class="pane hidden" id="pane-region">
+    <div class="card">
+      <h3>行政区选择（省 / 市 / 区县）</h3>
+      <input type="search" id="rSearch" placeholder="搜索市或区县名，如「海淀」">
+      <div id="rSearchList" class="list hidden" style="margin-top:8px;max-height:200px"></div>
+      <div class="selrow"><select id="rProv"><option value="">— 选择省 / 直辖市 —</option></select></div>
+      <div class="selrow"><select id="rCity"><option value="">— 选择城市 —</option></select></div>
+      <div class="selrow"><select id="rDist"><option value="">— 选择区县 —</option></select></div>
+      <div class="hint" id="rCoord">尚未选择</div>
+      <div class="btns"><button class="btn primary" id="btnUseRegion">使用该位置</button></div>
+    </div>
+  </section>
+
+  <!-- ========== 卫星选择 ========== -->
+  <div class="card">
+    <h3>选择卫星</h3>
+    <input type="search" id="sSearch" placeholder="搜索卫星名 / 轨位，如 中星9C 或 92.2">
+    <div class="chips">
+      <button data-f="cn" class="on">覆盖中国</button>
+      <button data-f="vis">本地可见</button>
+      <button data-f="fav">★ 收藏</button>
+      <button data-f="all">全部</button>
+    </div>
+    <div class="list" id="satList"></div>
+  </div>
+
+  <!-- ========== 计算结果（三视图，参考寻星精灵布局） ========== -->
+  <div class="card">
+    <div class="sat-title" id="resTitle">请选择卫星<small id="resSub">--</small></div>
+    <div class="views">
+      <div class="view wide">
+        <svg id="vAz" viewBox="0 0 220 220" aria-label="方位角俯视图"></svg>
+        <div class="vrow"><span class="vcap" id="lblAz">方位角（磁北）</span><span class="vnum" id="aAzM">--</span></div>
+        <div class="vsub" id="aAzT">真北 --</div>
+      </div>
+      <div class="view">
+        <svg id="vEl" viewBox="0 0 220 170" aria-label="仰角立面图"></svg>
+        <div class="vrow"><span class="vcap">仰角</span><span class="vnum" id="aEl">--</span></div>
+        <div class="vsub">卫星在地平线上方的高度角</div>
+      </div>
+      <div class="view">
+        <svg id="vSk" viewBox="0 0 220 170" aria-label="极化角顶视图"></svg>
+        <div class="vrow"><span class="vcap">极化角</span><span class="vnum" id="aSk">--</span></div>
+        <div class="vsub">高频头相对铅垂的旋转量</div>
+      </div>
+    </div>
+    <div class="meta" id="resMeta">等待位置信息…</div>
+    <div id="resWarn"></div>
+    <div class="btns"><button class="btn primary big" id="btnAim">开始对星 · 罗盘</button></div>
+  </div>
+
+  <div class="footer">
+    方位角以磁北为基准时，可直接用普通指南针（手机罗盘）对准。<br>
+    极化角为高频头（LNB）相对铅垂面的旋转量，正值为顺时针（面向天线看）。
+  </div>
+</main>
+
+<!-- ========== 罗盘全屏 ========== -->
+<div class="fullscreen hidden" id="compass">
+  <div class="fs-bar">
+    <button class="back" id="cmpBack">←</button>
+    <div class="ttl"><b id="cmpTitle">--</b><s id="cmpSub">--</s></div>
+    <button class="back" id="cmpUnit">磁北</button>
+  </div>
+  <div class="calib" id="cmpCalib">磁力计受干扰，请远离金属/电源并按「∞」字形晃动手机完成校准。</div>
+  <div class="dialwrap">
+    <svg id="dial" viewBox="0 0 300 300" aria-label="对星罗盘"></svg>
+    <div class="pointer">▲</div>
+  </div>
+  <div class="delta-box" id="deltaBox">
+    <div class="num" id="deltaNum">--</div>
+    <div class="txt" id="deltaTxt">转动手机，使指针上方 ▼ 与目标方向重合</div>
+  </div>
+  <div class="tiltbox">
+    <div class="tiltrow">
+      <span style="flex:0 0 52px">仰角</span>
+      <div class="tiltbar"><div class="fill" id="tiltFill"></div><div class="mark" id="tiltMark"></div><div class="cur" id="tiltCur"></div></div>
+      <span class="tiltnum" id="tiltNum">--</span>
+    </div>
+    <div class="hint" style="color:#8fa2b8;margin-top:6px">把手机侧边（顶部）指向目标方向，抬到目标仰角即为天线的指向。</div>
+  </div>
+  <div class="fs-foot">
+    <button id="tglSound">提示音 开</button>
+    <button id="tglVib">震动 开</button>
+    <button id="btnLock">锁定读数</button>
+  </div>
+</div>
+
+<!-- ========== 设置全屏 ========== -->
+<div class="fullscreen light hidden" id="settings">
+  <div class="fs-bar">
+    <button class="back" id="setBack">←</button>
+    <div class="ttl"><b>设置</b><s>偏好会自动保存</s></div>
+  </div>
+  <div style="flex:1;overflow-y:auto;padding-bottom:20px">
+    <div class="set-group">
+      <div class="set-item">
+        <div class="lb"><b>方位角基准</b><s>磁北：指南针直读；真北：需另加磁偏角</s></div>
+        <select id="setAzMode"><option value="mag">磁北</option><option value="true">真北</option></select>
+      </div>
+      <div class="set-item">
+        <div class="lb"><b>磁偏角来源</b><s>WMM2025 模型自动现算（按当前日期）</s></div>
+        <select id="setDeclMode"><option value="wmm">WMM 自动</option><option value="manual">手动指定</option></select>
+      </div>
+      <div class="set-item hidden" id="rowManualDecl">
+        <div class="lb"><b>手动磁偏角</b><s>东偏为正，单位度</s></div>
+        <input type="number" id="setDecl" step="0.1" value="0">
+      </div>
+      <div class="set-item">
+        <div class="lb"><b>对星容差</b><s>偏差小于该值判定为对准</s></div>
+        <select id="setTol"><option value="0.5">±0.5°</option><option value="1">±1°</option><option value="2">±2°</option><option value="3">±3°</option></select>
+      </div>
+      <div class="set-item">
+        <div class="lb"><b>屏幕常亮</b><s>对星界面建议开启</s></div>
+        <div class="switch on" id="setKeep"><i></i></div>
+      </div>
+      <div class="set-item">
+        <div class="lb"><b>提示音</b><s>对准目标时蜂鸣</s></div>
+        <div class="switch on" id="setSound"><i></i></div>
+      </div>
+      <div class="set-item">
+        <div class="lb"><b>震动</b><s>对准目标时震动</s></div>
+        <div class="switch on" id="setVib"><i></i></div>
+      </div>
+      <div class="set-item">
+        <div class="lb"><b>罗盘平滑</b><s>读数更稳，代价是响应略慢</s></div>
+        <select id="setSmooth"><option value="0.12">弱（快）</option><option value="0.25">中</option><option value="0.4">强（稳）</option></select>
+      </div>
+    </div>
+    <div class="set-group">
+      <div class="set-item"><div class="lb"><b>磁偏角（当前位置）</b><s id="setDeclInfo">--</s></div><span id="setDeclVal" style="font-weight:600">--</span></div>
+      <div class="set-item"><div class="lb"><b>数据结构</b><s>静止轨道卫星，按 satsig 数据核对</s></div><span id="setSatCnt" style="font-weight:600">--</span></div>
+    </div>
+    <div class="btns" style="padding:0 12px"><button class="btn" id="btnReset">恢复默认设置</button></div>
+    <div class="footer">方位角＝以正北为零度顺时针度量；仰角＝天线视线与水平面的夹角；极化角＝高频头相对本地铅垂面的旋转角。</div>
+  </div>
+</div>
+
+<script>/*__LIB__*/</script>
+<script>/*__APP__*/</script>
+<script>
+/* 仅网页版（HTTPS/Pages）注册离线缓存；file:// 下跳过 */
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  });
+}
+</script>
+</body>
+</html>

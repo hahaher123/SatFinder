@@ -1,0 +1,13 @@
+.gradle/
+.idea/
+local.properties
+build/
+captures/
+*.iml
+app/build/
+app/release/
+out/
+__pycache__/
+*.pyc
+.DS_Store
+tmp/

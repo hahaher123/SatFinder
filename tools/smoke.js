@@ -1,0 +1,157 @@
+/* 冒烟测试：用 jsdom 加载 assets/index.html，走一遍真实交互路径。
+ * 运行：NODE_PATH=<node workspace>/node_modules node tools/smoke.js
+ */
+const fs = require('fs');
+const path = require('path');
+const { JSDOM, VirtualConsole } = require('jsdom');
+
+const BASE = path.dirname(__dirname);
+const HTML = path.join(BASE, 'app', 'src', 'main', 'assets', 'index.html');
+
+const errors = [];
+const vc = new VirtualConsole();
+vc.on('jsdomError', (e) => errors.push('jsdomError: ' + (e.detail ? e.detail.stack : e.message)));
+vc.on('error', (...a) => errors.push('console.error: ' + a.join(' ')));
+
+const html = fs.readFileSync(HTML, 'utf8');
+
+let gpsCb = null, gpsErr = null, stored = {};
+const dom = new JSDOM(html, {
+  runScripts: 'dangerously',
+  pretendToBeVisual: true,
+  url: 'http://localhost/index.html',
+  virtualConsole: vc,
+  beforeParse(win) {
+    win.navigator.geolocation = {
+      watchPosition: (ok, err) => { gpsCb = ok; gpsErr = err; ok({ coords: { latitude: 39.9042, longitude: 116.4074, altitude: 50, accuracy: 8 } }); return 1; },
+      clearWatch: () => {}
+    };
+    stored = {};
+    win.localStorage = {
+      getItem: (k) => (k in stored ? stored[k] : null),
+      setItem: (k, v) => { stored[k] = String(v); },
+      removeItem: (k) => { delete stored[k]; },
+      clear: () => { stored = {}; }
+    };
+    win.navigator.vibrate = () => true;
+    win.alert = (m) => errors.push('alert: ' + m);
+    win.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 16);
+    win.cancelAnimationFrame = (id) => clearTimeout(id);
+  }
+});
+const win = dom.window;
+const doc = win.document;
+const $ = (id) => doc.getElementById(id);
+
+function assert(cond, msg, extra) {
+  if (cond) console.log('  OK   ' + msg + (extra ? '  -> ' + extra : ''));
+  else { console.log('  FAIL ' + msg + (extra ? '  -> ' + extra : '')); process.exitCode = 1; }
+}
+
+function flush(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+(async function run() {
+  await flush(120);
+  console.log('== 启动 ==');
+  assert(doc.querySelectorAll('.sat-item').length > 0, '卫星列表渲染', doc.querySelectorAll('.sat-item').length + ' 项');
+  assert($('rProv').options.length === 32, '省级下拉(31省+占位)', $('rProv').options.length + ' 项');
+
+  console.log('== GPS 定位（mock）==');
+  assert($('gLat').textContent !== '--', 'GPS 文案写入', $('gLat').textContent + ' / ' + $('gLon').textContent);
+  assert($('gpsChip').className.indexOf('live') >= 0 || $('gpsChip').textContent.indexOf('已定位') >= 0,
+    '状态徽章', $('gpsChip').textContent);
+
+  console.log('== 选择中星9C 92.2°E ==');
+  const items = Array.from(doc.querySelectorAll('.sat-item'));
+  const target = items.find((e) => e.textContent.indexOf('92.2') >= 0);
+  assert(!!target, '找到目标卫星');
+  const idx = parseInt(target.dataset.i, 10);
+  win.confirm = () => true;
+  target.querySelector('.nm b').dispatchEvent(new win.Event('click', { bubbles: true }));
+  await flush(30);
+  const s = win.SATLIB.SATS[idx];
+  console.log('       卫星=' + s[1] + ' @' + s[0]);
+  assert(Math.abs(parseFloat($('aEl').textContent) - 37.51) < 0.05, '仰角', $('aEl').textContent);
+  assert(Math.abs(parseFloat($('aAzM').textContent) - (215.02 + 7.56)) < 0.3, '方位角(磁北)', $('aAzM').textContent);
+  assert(Math.abs(parseFloat($('aSk').textContent) + 26.12) < 0.05, '极化角', $('aSk').textContent);
+  assert($('aAzT').textContent.indexOf('215.0') >= 0, '真北副显示', $('aAzT').textContent);
+  console.log('       resMeta=', $('resMeta').textContent.slice(0, 80));
+  assert($('resMeta').textContent.indexOf('磁偏角') >= 0, '结果元信息含磁偏角');
+
+  console.log('== 记住上次卫星（持久化）==');
+  const saved = JSON.parse(win.localStorage.getItem('satfinder.v1') || 'null');
+  assert(saved && saved.lastSat === (s[0] + '|' + s[1]), 'lastSat 已写入', saved && saved.lastSat);
+
+  console.log('== 行政区联动 ==');
+  $('rProv').value = '11';
+  $('rProv').dispatchEvent(new win.Event('change'));
+  await flush(20);
+  assert($('rCity').options.length >= 2, '北京下辖市', $('rCity').options.length + ' 项');
+  $('rCity').value = '1101';
+  $('rCity').dispatchEvent(new win.Event('change'));
+  await flush(20);
+  assert($('rDist').options.length > 10, '北京市下辖区县', $('rDist').options.length + ' 项');
+  $('rDist').value = '110108';
+  $('rDist').dispatchEvent(new win.Event('change'));
+  await flush(20);
+  assert($('rCoord').textContent.indexOf('海淀') >= 0, '区县坐标显示', $('rCoord').textContent);
+  assert($('gLat').textContent.indexOf('39.9') >= 0, '位置切换到海淀区', $('gLat').textContent + ' ' + $('gLon').textContent);
+
+  console.log('== 行政区搜索 ==');
+  const rs = $('rSearch');
+  rs.value = '浦东';
+  rs.dispatchEvent(new win.Event('input'));
+  await flush(20);
+  const hits = $('rSearchList').querySelectorAll('.sat-item');
+  assert(hits.length > 0, '搜索结果', hits.length + ' 条: ' + (hits[0] ? hits[0].textContent : ''));
+  hits[0].dispatchEvent(new win.Event('click', { bubbles: true }));
+  await flush(20);
+  assert($('gLon').textContent.indexOf('121') >= 0, '点击后切换到上海浦东', $('gLon').textContent);
+
+  console.log('== 罗盘页 ==');
+  $('btnAim').dispatchEvent(new win.Event('click'));
+  await flush(30);
+  assert(!$('compass').className.includes('hidden'), '罗盘页已打开');
+  assert($('cmpTitle').textContent.indexOf('92.2') >= 0, '标题显示目标卫星', $('cmpTitle').textContent);
+  assert($('dial').querySelectorAll('#gDial line').length === 72, '刻度线 72 条', String($('dial').querySelectorAll('#gDial line').length));
+  assert(!!$('dial').querySelector('#gTarget polygon'), '目标指针已生成');
+
+  win.SatNative.onCompass(200, 35, 3);
+  await flush(120);
+  const tgtAz = 215.02 + 7.56; // 磁北目标（浦东的结果不同，读取标题更准）
+  console.log('       当前朝向 200° 目标=%s', $('cmpSub').textContent);
+  assert($('deltaNum').textContent.indexOf('°') > 0, '偏差显示', $('deltaNum').textContent + ' / ' + $('deltaTxt').textContent);
+
+  // 转到正对 -> 应进入对准状态
+  const targetAz = parseFloat($('cmpSub').textContent.match(/方位\s*([\d.]+)/)[1]);
+  win.SatNative.onCompass(targetAz, 30, 3);
+  await flush(300);
+  assert($('deltaBox').className.indexOf('lock') >= 0, '对准判定(lock)', $('deltaNum').textContent);
+  assert(Math.abs(parseFloat($('tiltNum').textContent.match(/当前\s*(-?\d+)/)[1]) - 30) <= 1, '仰角读数', $('tiltNum').textContent);
+
+  console.log('== 返回键 ==');
+  assert(win.SatApp.onBack() === true, '先关闭罗盘页');
+  await flush(20);
+  assert($('compass').className.includes('hidden'), '罗盘页已关闭');
+  assert(win.SatApp.onBack() === false, '无全屏页时返回 false（退出）');
+
+  console.log('== 设置 ==');
+  $('btnSet').dispatchEvent(new win.Event('click'));
+  await flush(20);
+  assert(!$('settings').className.includes('hidden'), '设置页打开');
+  assert($('setDeclVal').textContent.indexOf('°') > 0, '磁偏角显示', $('setDeclVal').textContent);
+  $('setDeclMode').value = 'manual';
+  $('setDeclMode').dispatchEvent(new win.Event('change'));
+  await flush(20);
+  assert(!$('rowManualDecl').className.includes('hidden'), '手动磁偏角行显示');
+  $('setDecl').value = '-10';
+  $('setDecl').dispatchEvent(new win.Event('input'));
+  await flush(20);
+  assert($('resMeta').textContent.indexOf('-10.00') >= 0, '手动磁偏角生效', $('resMeta').textContent.match(/磁偏角[^（]*/)[0]);
+  win.SatApp.onBack();
+
+  console.log('\n== JS 错误 ==');
+  if (errors.length) { errors.forEach((e) => console.log('  ! ' + e)); process.exitCode = 1; }
+  else console.log('  无');
+  console.log(process.exitCode ? '\nSMOKE: FAIL' : '\nSMOKE: PASS');
+})();
