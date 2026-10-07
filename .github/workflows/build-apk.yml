@@ -6,6 +6,10 @@ on:
     branches: [ main, master ]
     tags: [ 'v*' ]
 
+permissions:
+  contents: write      # 打 Release / 上传需要
+  actions: read
+
 jobs:
   apk:
     name: 编译 Debug APK
