@@ -127,6 +127,10 @@ function flush(ms) { return new Promise((r) => setTimeout(r, ms)); }
   assert($('cmpTitle').textContent.indexOf('92.2') >= 0, '标题显示目标卫星', $('cmpTitle').textContent);
   assert($('dial').querySelectorAll('#gDial line').length === 72, '刻度线 72 条', String($('dial').querySelectorAll('#gDial line').length));
   assert(!!$('dial').querySelector('#gTarget polygon'), '目标指针已生成');
+  const gt = $('gTarget').getAttribute('transform') || '';
+  assert(/rotate\(-?[\d.]+ 150 150\)/.test(gt), '目标指针 transform 为有效数字(无NaN)', gt);
+  const gd = $('gDial').getAttribute('transform') || '';
+  assert(/rotate\(-?[\d.]+ 150 150\)/.test(gd), '刻度盘 transform 有效', gd);
 
   win.SatNative.onCompass(200, 35, 3);
   await flush(120);

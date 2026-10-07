@@ -477,6 +477,11 @@ function stopHeading() {
   $('liveHint').textContent = '已停止实时方向，点击「开启实时方向」恢复。';
   renderResult();
 }
+/* 防御：任何进入 SVG rotate() 的角度必须是有限数，NaN 会让图形整体消失 */
+function num(v, fallback) {
+  const n = typeof v === 'number' ? v : parseFloat(v);
+  return isFinite(n) ? n : (fallback || 0);
+}
 function paintLive() {
   if (!H.on) return;
   const fresh = (Date.now() - H.last) < 1500 && H.az !== null;
@@ -506,9 +511,9 @@ function renderViews(v) {
   const useMag = cfg.azMode === 'mag';
   lastResult = v;
   if (!v) { ['vAz', 'vEl', 'vSk'].forEach(function (id) { clearSvg($(id)); }); return; }
-  drawAzView($('vAz'), useMag ? v.azM : v.az, (H.on ? liveAzShown() : null));
-  drawElView($('vEl'), v.elev, (H.on && H.elev !== null ? H.elev : null));
-  drawSkView($('vSk'), v.skew);
+  drawAzView($('vAz'), num(useMag ? v.azM : v.az), (H.on && H.az !== null ? num(liveAzShown()) : null));
+  drawElView($('vEl'), num(v.elev), (H.on && H.elev !== null ? num(H.elev) : null));
+  drawSkView($('vSk'), num(v.skew));
   const elCard = $('vEl').closest('.view');
   if (elCard) elCard.classList.toggle('bad', v.elev < 0);
 }
@@ -527,7 +532,11 @@ function renderResult() {
     $('aAzM').textContent = '--'; $('aEl').textContent = '--'; $('aSk').textContent = '--'; $('aAzT').textContent = '真北 --';
     $('resMeta').textContent = '等待位置信息…'; renderViews(null); return;
   }
-  const s = SATS[satIdx], v = look(loc.lat, loc.lon, s[0]), dcl = currentDecl();
+  const s = SATS[satIdx], v = look(num(loc.lat), num(loc.lon), num(s[0])), dcl = num(currentDecl());
+  if (!isFinite(v.az) || !isFinite(v.elev)) {
+    $('resMeta').textContent = '位置数据异常，无法计算（请重新定位或改用行政区选择）';
+    renderViews(null); return;
+  }
   const azM = toMagAz(v.az, dcl);
   const useMag = cfg.azMode === 'mag';
   $('resTitle').innerHTML = esc(s[1]) + '<small>' + esc(s[2]) + ' · ' + s[0].toFixed(1) + '°E · ' + esc(s[3]) + ' · ' + esc(s[4]) + '</small>';
@@ -602,8 +611,8 @@ function openCompass() {
   piece.classList.remove('hidden');
   $('cmpTitle').textContent = s[1] + '  ' + s[0].toFixed(1) + '°E';
   $('cmpSub').textContent = '目标：方位 ' + (cfg.azMode === 'mag' ? toMagAz(v.az, dcl) : v.az).toFixed(1) + '°　仰角 ' + v.elev.toFixed(1) + '°　极化 ' + v.skew.toFixed(1) + '°';
-  cmp.targetAz = cfg.azMode === 'mag' ? toMagAz(v.az, dcl) : v.az;
-  cmp.targetElev = v.elev;
+  cmp.targetAz = num(cfg.azMode === 'mag' ? toMagAz(v.az, dcl) : v.az);
+  cmp.targetElev = num(v.elev);
   cmp.on = true; cmp.locked = false; cmp.lockOnce = false; cmp.freeze = false;
   cmp.smoothed = null;
   $('btnLock').textContent = '锁定读数';
@@ -637,8 +646,8 @@ function loop() {
     cmp.smoothed = norm360(cmp.smoothed + d * k);
   }
   const shown = cmp.freeze ? cmp.frozen : cmp.smoothed;
-  $('gDial').setAttribute('transform', 'rotate(' + (-shown) + ' 150 150)');
-  $('gTarget').setAttribute('transform', 'rotate(' + (cmp.targetAz - shown) + ' 150 150)');
+  $('gDial').setAttribute('transform', 'rotate(' + (-num(shown)) + ' 150 150)');
+  $('gTarget').setAttribute('transform', 'rotate(' + (num(cmp.targetAz) - num(shown)) + ' 150 150)');
   const diff = angDiff(shown, cmp.targetAz);
   const box = $('deltaBox');
   $('deltaNum').textContent = (diff >= 0 ? '+' : '') + diff.toFixed(1) + '°';

@@ -69,6 +69,7 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupWebView() {
+        WebView.setWebContentsDebuggingEnabled(true)
         val s: WebSettings = web.settings
         s.javaScriptEnabled = true
         s.domStorageEnabled = true
@@ -376,6 +377,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface fun version(): String = "1.0"
+
+        /** 页面诊断日志 -> logcat（tag: SatFinder-JS） */
+        @JavascriptInterface fun log(msg: String) {
+            android.util.Log.d("SatFinder-JS", msg ?: "")
+        }
 
         /** 打开系统「位置信息」设置页 */
         @JavascriptInterface fun openLocationSettings() {
