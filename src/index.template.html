@@ -39,7 +39,12 @@
         <button class="btn primary" id="btnGps">开始定位</button>
         <button class="btn" id="btnGpsStop">停止</button>
       </div>
+      <div class="btns" id="nativeOnly" hidden>
+        <button class="btn ghost" id="btnLocSet">开启位置服务</button>
+        <button class="btn ghost" id="btnPermSet">权限设置</button>
+      </div>
       <div class="hint" id="gMeta">点击「开始定位」获取当前位置；定位成功后自动参与计算。</div>
+      <div class="hint" id="gDiag" style="color:#93a0b1"></div>
       <details class="fold">
         <summary>手动输入坐标</summary>
         <div class="btns" style="margin-top:8px">
@@ -65,17 +70,21 @@
     </div>
   </section>
 
-  <!-- ========== 卫星选择 ========== -->
+  <!-- ========== 卫星选择（下拉菜单） ========== -->
   <div class="card">
     <h3>选择卫星</h3>
-    <input type="search" id="sSearch" placeholder="搜索卫星名 / 轨位，如 中星9C 或 92.2">
+    <div class="selwrap">
+      <select id="satSel" aria-label="选择卫星"></select>
+      <button class="starbtn" id="btnStar" title="收藏/取消收藏">☆</button>
+    </div>
+    <input type="search" id="sSearch" placeholder="按名称或轨位过滤下拉列表，如 中星9C / 92.2">
     <div class="chips">
       <button data-f="cn" class="on">覆盖中国</button>
       <button data-f="vis">本地可见</button>
       <button data-f="fav">★ 收藏</button>
       <button data-f="all">全部</button>
     </div>
-    <div class="list" id="satList"></div>
+    <div class="hint" id="satCnt">--</div>
   </div>
 
   <!-- ========== 计算结果（三视图，参考寻星精灵布局） ========== -->
@@ -100,6 +109,24 @@
     </div>
     <div class="meta" id="resMeta">等待位置信息…</div>
     <div id="resWarn"></div>
+
+    <!-- 实时姿态：手机罗盘/加速度传感器 -->
+    <div class="live" id="liveBox">
+      <div class="live-line">
+        <span class="k">当前朝向<em id="liveAzMode">磁北</em></span>
+        <span class="v" id="liveAz">--</span>
+      </div>
+      <div class="live-line">
+        <span class="k">当前仰角<em>手机顶边抬起角</em></span>
+        <span class="v" id="liveEl">--</span>
+      </div>
+      <div class="btns">
+        <button class="btn" id="btnHdg">开启实时方向</button>
+        <button class="btn" id="btnHdgStop">停止</button>
+      </div>
+      <div class="hint" id="liveHint">开启后三视图中的红色指针即为手机当前朝向。</div>
+    </div>
+
     <div class="btns"><button class="btn primary big" id="btnAim">开始对星 · 罗盘</button></div>
   </div>
 
@@ -163,6 +190,10 @@
       <div class="set-item">
         <div class="lb"><b>对星容差</b><s>偏差小于该值判定为对准</s></div>
         <select id="setTol"><option value="0.5">±0.5°</option><option value="1">±1°</option><option value="2">±2°</option><option value="3">±3°</option></select>
+      </div>
+      <div class="set-item">
+        <div class="lb"><b>实时方向传感器</b><s>角度页持续显示当前方位角与仰角</s></div>
+        <div class="switch on" id="setSensor"><i></i></div>
       </div>
       <div class="set-item">
         <div class="lb"><b>屏幕常亮</b><s>对星界面建议开启</s></div>

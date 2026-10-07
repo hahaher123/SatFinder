@@ -94,6 +94,14 @@ details.fold{margin-top:10px;border-top:1px dashed var(--line);padding-top:8px}
 details.fold summary{font-size:13px;color:var(--brand);cursor:pointer;outline:none}
 
 /* ---- 卫星列表 ---- */
+/* ---- 卫星下拉 ---- */
+.selwrap{display:flex;gap:8px;align-items:stretch}
+.selwrap select{flex:1;min-width:0;font-size:15px;padding:11px 32px 11px 11px;font-weight:500}
+.starbtn{
+  flex:0 0 46px;border:1px solid var(--line);background:#fff;border-radius:10px;
+  font-size:20px;line-height:1;cursor:pointer;color:#c9ced6;
+}
+.starbtn.on{color:#f0b429;background:#fff9ec;border-color:#f0d9a0}
 .chips{display:flex;gap:6px;margin:8px 0;flex-wrap:wrap}
 .chips button{
   border:1px solid var(--line);background:#fff;color:var(--ink2);border-radius:999px;
@@ -115,6 +123,17 @@ details.fold summary{font-size:13px;color:var(--brand);cursor:pointer;outline:no
 .sat-item .star{flex:0 0 22px;text-align:center;font-size:15px;color:#c9ced6}
 .sat-item .star.on{color:#f0b429}
 .sat-item .cn{flex:0 0 auto;font-size:10px;color:#fff;background:var(--ok);border-radius:4px;padding:1px 4px;margin-left:4px}
+
+/* ---- 实时姿态 ---- */
+.live{margin-top:10px;border:1px solid var(--line);border-radius:12px;background:#fbfcfe;padding:8px 10px}
+.live-line{display:flex;justify-content:space-between;align-items:baseline;padding:5px 0;border-bottom:1px dashed var(--line)}
+.live-line:last-of-type{border-bottom:0}
+.live-line .k{font-size:12.5px;color:var(--ink2)}
+.live-line .k em{font-style:normal;color:#a5b0be;margin-left:6px;font-size:11px}
+.live-line .v{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:18px;font-weight:700;color:var(--ink)}
+.live-line .v.hit{color:var(--ok)}
+.live-line .v.off{color:var(--brand)}
+.live.off .live-line .v{color:#b6bfca}
 
 /* ---- 结果三视图（参考寻星精灵：方位俯视 / 仰角立面 / 极化顶视）---- */
 .views{display:grid;grid-template-columns:1fr 1fr;gap:10px}

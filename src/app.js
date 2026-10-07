@@ -11,7 +11,7 @@ const $ = function (id) { return document.getElementById(id); };
 /* ---------------- 配置与状态 ---------------- */
 const DEFAULT_CFG = {
   azMode: 'mag', declMode: 'wmm', manualDecl: 0, tol: 1,
-  keep: true, sound: true, vib: true, smooth: 0.25,
+  keep: true, sound: true, vib: true, smooth: 0.25, sensor: true,
   lastTab: 'gps', lastSat: null, fav: [],
   region: { p: '', c: '', d: '' }
 };
@@ -97,6 +97,12 @@ const Src = {
   },
   toast: function (t) {
     if (Native) { try { Native.toast(t); return; } catch (e) {} }
+  },
+  openLocationSettings: function () { if (Native) { try { Native.openLocationSettings(); } catch (e) {} } },
+  openAppSettings: function () { if (Native) { try { Native.openAppSettings(); } catch (e) {} } },
+  diag: function () {
+    if (Native) { try { return Native.locationDiagnostics() || ''; } catch (e) {} }
+    return '';
   }
 };
 
@@ -162,17 +168,25 @@ function webBeep(freq, ms) {
 }
 
 /* ---------------- 回调：原生调用 ---------------- */
-function onFix(lat, lon, altM, accM, provider) {
-  loc = { lat: lat, lon: lon, alt: altM || 0, acc: (typeof accM === 'number' ? accM : null), provider: provider || '', ts: Date.now(), src: 'gps', label: '手机 GPS' };
-  Src.stopGps();
-  gpsChip('已定位 · ' + (loc.acc !== null ? '±' + loc.acc.toFixed(0) + 'm' : 'GPS'), 'live');
+function onFix(lat, lon, altM, accM, provider, cached) {
+  const isCached = (cached === 1 || cached === '1');
+  loc = { lat: lat, lon: lon, alt: altM || 0, acc: (typeof accM === 'number' ? accM : null), provider: provider || '', ts: Date.now(), src: 'gps', label: '手机 GPS', cached: isCached };
+  /* 缓存位置只是占位，继续等真实定位；真实定位拿到后才停止监听 */
+  if (!isCached) Src.stopGps();
+  gpsChip(isCached ? '缓存位置 · 等待刷新' : ('已定位 · ' + (loc.acc !== null ? '±' + loc.acc.toFixed(0) + 'm' : 'GPS')), isCached ? 'idle' : 'live');
   setLocUI(); saveLoc(); renderAll();
 }
 window.SatNative.onFix = onFix;
-window.SatNative.onGpsStatus = function (st, code) { gpsChip(st, code === 'ok' ? 'live' : (code === 'err' || code === 'denied' ? 'err' : 'idle')); if ($('gMeta')) $('gMeta').textContent = st; };
+window.SatNative.onGpsStatus = function (st, code, diag) {
+  gpsChip(st, code === 'ok' ? 'live' : (code === 'err' || code === 'denied' ? 'err' : 'idle'));
+  if ($('gMeta')) $('gMeta').textContent = st;
+  if ($('gDiag')) $('gDiag').textContent = diag ? ('自检：' + diag) : '';
+};
 function onCompass(azDeg, elevDeg, accuracy) {
   cmp.az = azDeg; cmp.elevDev = elevDeg; cmp.acc = (typeof accuracy === 'number' ? accuracy : 3);
   cmp.last = Date.now();
+  H.az = azDeg; H.elev = elevDeg; H.acc = cmp.acc; H.last = cmp.last;
+  scheduleLive();
 }
 window.SatNative.onCompass = onCompass;
 
@@ -202,6 +216,7 @@ function setLocUI() {
   if (loc.src === 'gps') parts.push('来源：手机 GPS');
   else if (loc.src === 'region') parts.push('来源：' + (loc.label || '行政区'));
   else if (loc.src === 'manual') parts.push('来源：手动坐标');
+  if (loc.cached) parts.push('缓存位置，正在等待刷新');
   if (loc.acc !== null) parts.push('精度 ±' + loc.acc.toFixed(0) + ' m');
   if (loc.alt) parts.push('海拔 ' + loc.alt.toFixed(0) + ' m');
   if (loc.provider) parts.push(loc.provider);
@@ -243,6 +258,31 @@ function pickRegionNode(r) {
   $('rCoord').textContent = r.name + '：纬度 ' + fmtLat(r.lat) + ' / 经度 ' + fmtLon(r.lon);
   $('btnUseRegion').dataset.lat = r.lat; $('btnUseRegion').dataset.lon = r.lon; $('btnUseRegion').dataset.nm = r.name;
 }
+/* 按行政区代码回填省/市/县三级下拉（搜索命中后调用，避免下拉还是空的） */
+function regionPath(r) {
+  if (!r) return '';
+  const names = [];
+  let cur = r;
+  while (cur) { names.unshift(cur.name); cur = cur.level > 0 ? REGIONS.get(cur.parent) : null; }
+  return names.join(' / ');
+}
+function applyRegionByCode(code) {
+  const r = REGIONS.get(code);
+  if (!r) return false;
+  if (r.level === 0) cfg.region = { p: r.code, c: '', d: '' };
+  else if (r.level === 1) cfg.region = { p: r.parent, c: r.code, d: '' };
+  else {
+    const city = REGIONS.get(r.parent);
+    cfg.region = { p: city ? city.parent : '', c: r.parent, d: r.code };
+  }
+  save();
+  $('rProv').value = cfg.region.p || '';
+  fillCity();
+  if (cfg.region.c) { $('rCity').value = cfg.region.c; fillDist(); }
+  if (cfg.region.d) $('rDist').value = cfg.region.d;
+  pickRegionNode(REGIONS.get(cfg.region.d || cfg.region.c || cfg.region.p));
+  return true;
+}
 function useRegion() {
   const b = $('btnUseRegion'), lat = parseFloat(b.dataset.lat), lon = parseFloat(b.dataset.lon);
   if (!isFinite(lat) || !isFinite(lon)) { return; }
@@ -269,56 +309,62 @@ function visibleList() {
     return true;
   });
 }
-function renderSatList() {
-  const box = $('satList'), list = visibleList();
-  box.innerHTML = '';
-  if (!list.length) { box.innerHTML = '<div style="padding:14px;color:#889;text-align:center;font-size:13px">没有匹配的卫星</div>'; return; }
+/* 下拉菜单：轨位 + 名称 + 波段，已收藏的加 ★ */
+function satLabel(s) {
+  const fav = cfg.fav.indexOf(satKey(s)) >= 0;
+  return (fav ? '★ ' : '') + s[0].toFixed(1) + '°E　' + s[1] + '　(' + s[4] + ')';
+}
+function fillSatSelect() {
+  const sel = $('satSel'), list = visibleList();
+  let idxs = list.map(function (o) { return o.i; });
+  /* 当前选中的卫星必须留在下拉里，即使被筛选条件排除 */
+  if (satIdx >= 0 && idxs.indexOf(satIdx) < 0) idxs = [satIdx].concat(idxs);
+  sel.innerHTML = '';
+  if (!idxs.length) {
+    sel.innerHTML = '<option value="">（无匹配卫星）</option>';
+    $('satCnt').textContent = '没有匹配的卫星';
+    $('btnStar').className = 'starbtn'; $('btnStar').textContent = '☆';
+    return;
+  }
   const frag = document.createDocumentFragment();
-  list.forEach(function (o) {
-    const s = o.s, d = document.createElement('div');
-    d.className = 'sat-item' + (o.i === satIdx ? ' on' : '');
-    d.dataset.i = o.i;
-    const fav = cfg.fav.indexOf(satKey(s)) >= 0;
-    let pol = '--';
-    if (loc.lat !== null) {
-      const v = look(loc.lat, loc.lon, s[0]);
-      pol = (v.elev < 0 ? '地平线下' : v.elev.toFixed(1) + '°');
-    }
-    d.innerHTML =
-      '<div class="star' + (fav ? ' on' : '') + '" data-star="1">★</div>' +
-      '<div class="orb">' + s[0].toFixed(1) + '°E</div>' +
-      '<div class="nm"><b>' + esc(s[1]) + (s[5] ? '<span class="cn">覆盖中国</span>' : '') + '</b>' +
-      '<s>' + esc(s[2]) + ' · ' + esc(s[3]) + ' · ' + esc(s[4]) + '</s></div>' +
-      '<div class="pol">' + pol + '</div>';
-    frag.appendChild(d);
+  idxs.forEach(function (i) {
+    const o = document.createElement('option');
+    o.value = String(i);
+    o.textContent = satLabel(SATS[i]);
+    frag.appendChild(o);
   });
-  box.appendChild(frag);
+  sel.appendChild(frag);
+  if (satIdx >= 0) sel.value = String(satIdx);
+  const fav = satIdx >= 0 && cfg.fav.indexOf(satKey(SATS[satIdx])) >= 0;
+  $('btnStar').className = 'starbtn' + (fav ? ' on' : '');
+  $('btnStar').textContent = fav ? '★' : '☆';
+  $('satCnt').textContent = '下拉 ' + idxs.length + ' 颗 / 共 ' + SATS.length + ' 颗';
 }
 function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
-$('satList').addEventListener('click', function (e) {
-  const it = e.target.closest('.sat-item'); if (!it) return;
-  const i = parseInt(it.dataset.i, 10);
-  if (e.target.dataset.star) {
-    const k = satKey(SATS[i]), p = cfg.fav.indexOf(k);
-    if (p >= 0) cfg.fav.splice(p, 1); else cfg.fav.push(k);
-    save(); renderSatList(); e.stopPropagation();
-    return;
-  }
-  selectSat(i);
+$('satSel').addEventListener('change', function () {
+  if (this.value === '') return;
+  selectSat(parseInt(this.value, 10));
+});
+$('btnStar').addEventListener('click', function () {
+  if (satIdx < 0) return;
+  const k = satKey(SATS[satIdx]), p = cfg.fav.indexOf(k);
+  if (p >= 0) cfg.fav.splice(p, 1); else cfg.fav.push(k);
+  save(); fillSatSelect(); Src.buzz(15);
 });
 function selectSat(i) {
   satIdx = i; cfg.lastSat = satKey(SATS[i]); save();
-  renderSatList(); renderResult();
+  $('satSel').value = String(i);
+  fillSatSelect(); renderResult();
 }
 document.querySelectorAll('.chips button').forEach(function (b) {
   b.onclick = function () {
-    satFilter = b.dataset.f; save();
+    satFilter = b.dataset.f;
     document.querySelectorAll('.chips button').forEach(function (x) { x.classList.toggle('on', x.dataset.f === satFilter); });
-    renderSatList();
+    fillSatSelect();
   };
 });
-$('sSearch').addEventListener('input', function (e) { satKw = e.target.value; renderSatList(); });
+$('sSearch').addEventListener('input', function (e) { satKw = e.target.value; fillSatSelect(); });
 
 /* ---------------- 结果三视图（俯视 / 立面 / 顶视，参考寻星精灵） ---------------- */
 function svgEl(tag, attrs, parent) {
@@ -329,8 +375,8 @@ function svgEl(tag, attrs, parent) {
 }
 function clearSvg(svg) { while (svg.firstChild) svg.removeChild(svg.firstChild); }
 
-/* 方位角·俯视图：上=北，蓝色指针指向目标方位 */
-function drawAzView(svg, azDeg) {
+/* 方位角·俯视图：上=北，蓝色指针指向目标方位；curAz 非空时叠加红色「手机当前朝向」指针 */
+function drawAzView(svg, azDeg, curAz) {
   clearSvg(svg);
   const C = 110, R = 96;
   svgEl('circle', { cx: C, cy: C, r: R, fill: '#ffffff', stroke: '#d5dbe3', 'stroke-width': 1.5 }, svg);
@@ -350,10 +396,15 @@ function drawAzView(svg, azDeg) {
   svgEl('polygon', { points: C + ',' + (C - R + 18) + ' ' + (C - 7) + ',' + (C - R + 40) + ' ' + (C + 7) + ',' + (C - R + 40), fill: '#1a6fd4' }, g);
   svgEl('line', { x1: C, y1: C - R + 40, x2: C, y2: C + 8, stroke: '#1a6fd4', 'stroke-width': 3, 'stroke-linecap': 'round' }, g);
   svgEl('circle', { cx: C, cy: C, r: 6, fill: '#1a6fd4' }, svg);
+  if (typeof curAz === 'number') {
+    const gc = svgEl('g', { transform: 'rotate(' + curAz + ' ' + C + ' ' + C + ')' }, svg);
+    svgEl('line', { x1: C, y1: C + 6, x2: C, y2: C - R + 44, stroke: '#e34d4d', 'stroke-width': 3, 'stroke-linecap': 'round' }, gc);
+    svgEl('circle', { cx: C, cy: C - R + 44, r: 5, fill: '#e34d4d' }, gc);
+  }
 }
 
-/* 仰角·立面图：地面线 + 视线，负仰角画入地下 */
-function drawElView(svg, elev) {
+/* 仰角·立面图：地面线 + 视线，负仰角画入地下；curElev 非空时叠加手机当前仰角 */
+function drawElView(svg, elev, curElev) {
   clearSvg(svg);
   const ox = 34, oy = 140, L = 150;
   for (let x = 14; x < 210; x += 14) {
@@ -372,6 +423,11 @@ function drawElView(svg, elev) {
     const r = 46, px = ox + Math.cos(a) * r, py = oy - Math.sin(a) * r;
     svgEl('path', { d: 'M ' + (ox + r) + ' ' + oy + ' A ' + r + ' ' + r + ' 0 0 ' + (elev > 0 ? 1 : 0) + ' ' + px.toFixed(1) + ' ' + py.toFixed(1),
       fill: 'none', stroke: '#c8811a', 'stroke-width': 1.5, 'stroke-dasharray': '3 3' }, svg);
+  }
+  if (typeof curElev === 'number') {
+    const a2 = curElev * Math.PI / 180;
+    svgEl('line', { x1: ox, y1: oy, x2: ox + Math.cos(a2) * (L - 24), y2: oy - Math.sin(a2) * (L - 24),
+      stroke: '#e34d4d', 'stroke-width': 2.5, 'stroke-linecap': 'round', 'stroke-dasharray': '7 4' }, svg);
   }
   const t = svgEl('text', { x: ox + 66, y: oy - (elev >= 0 ? 26 : 14), 'font-size': 14, fill: '#c8811a', 'font-weight': '600' }, svg);
   t.textContent = (elev || 0).toFixed(1) + '°';
@@ -395,11 +451,63 @@ function drawSkView(svg, skew) {
   t.textContent = ((skew || 0) >= 0 ? '面向天线顺时针 ' : '面向天线逆时针 ') + Math.abs(skew || 0).toFixed(1) + '°';
 }
 
+/* ---------------- 实时姿态：手机罗盘(方位角) + 加速度(俯仰角) ---------------- */
+/* 设备给出的方位角是相对磁北的；切到真北基准时补磁偏角 */
+const H = { on: false, az: null, elev: null, acc: 3, last: 0, timer: null, lastPaint: 0 };
+function liveAzShown() {
+  if (H.az === null) return null;
+  return cfg.azMode === 'mag' ? H.az : norm360(H.az + currentDecl());
+}
+function startHeading() {
+  if (H.on) return;
+  H.on = true;
+  $('liveBox').classList.remove('off');
+  Src.startCompass();
+  $('liveHint').textContent = '已开启：三视图中红色指针 = 手机当前朝向与仰角。';
+  paintLive();
+}
+function stopHeading() {
+  if (!H.on) return;
+  H.on = false;
+  $('liveBox').classList.add('off');
+  Src.stopCompass();
+  clearTimeout(H.timer); H.timer = null;
+  H.az = null; H.elev = null;
+  $('liveAz').textContent = '--'; $('liveEl').textContent = '--';
+  $('liveHint').textContent = '已停止实时方向，点击「开启实时方向」恢复。';
+  renderResult();
+}
+function paintLive() {
+  if (!H.on) return;
+  const fresh = (Date.now() - H.last) < 1500 && H.az !== null;
+  const shown = liveAzShown();
+  $('liveAzMode').textContent = cfg.azMode === 'mag' ? '磁北' : '真北';
+  $('liveAz').textContent = fresh ? (shown.toFixed(1) + '°') : '--';
+  $('liveEl').textContent = (fresh && H.elev !== null) ? (H.elev.toFixed(1) + '°') : '--';
+  if (lastResult && fresh) {
+    const useMag = cfg.azMode === 'mag';
+    drawAzView($('vAz'), useMag ? lastResult.azM : lastResult.az, shown);
+    drawElView($('vEl'), lastResult.elev, H.elev);
+  }
+}
+function scheduleLive() {
+  if (!H.on) return;
+  const now = Date.now();
+  if (now - H.lastPaint < 100) {
+    if (!H.timer) H.timer = setTimeout(function () { H.timer = null; paintLive(); }, 120);
+    return;
+  }
+  H.lastPaint = now;
+  paintLive();
+}
+
+let lastResult = null;
 function renderViews(v) {
   const useMag = cfg.azMode === 'mag';
+  lastResult = v;
   if (!v) { ['vAz', 'vEl', 'vSk'].forEach(function (id) { clearSvg($(id)); }); return; }
-  drawAzView($('vAz'), useMag ? v.azM : v.az);
-  drawElView($('vEl'), v.elev);
+  drawAzView($('vAz'), useMag ? v.azM : v.az, (H.on ? liveAzShown() : null));
+  drawElView($('vEl'), v.elev, (H.on && H.elev !== null ? H.elev : null));
   drawSkView($('vSk'), v.skew);
   const elCard = $('vEl').closest('.view');
   if (elCard) elCard.classList.toggle('bad', v.elev < 0);
@@ -438,7 +546,7 @@ function renderResult() {
   else if (v.elev < 5) war.innerHTML = '<div class="warnbox">低仰角（' + v.elev.toFixed(1) + '°）：易受地形、树木和建筑物遮挡，实际接收需视通视条件而定。</div>';
 }
 function pad(n) { return n < 10 ? '0' + n : '' + n; }
-function renderAll() { renderSatList(); renderResult(); updateSettingInfo(); }
+function renderAll() { fillSatSelect(); renderResult(); updateSettingInfo(); }
 
 /* ---------------- 罗盘页 ---------------- */
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -567,6 +675,10 @@ function applySwitches() {
   bindSwitch($('setKeep'), function () { return cfg.keep; }, function (v) { cfg.keep = v; save(); if (cmp.on) Src.keepOn(v); });
   bindSwitch($('setSound'), function () { return cfg.sound; }, function (v) { cfg.sound = v; save(); pintodem('tglSound', v ? '提示音 开' : '提示音 关', v); });
   bindSwitch($('setVib'), function () { return cfg.vib; }, function (v) { cfg.vib = v; save(); pintodem('tglVib', v ? '震动 开' : '震动 关', v); });
+  bindSwitch($('setSensor'), function () { return cfg.sensor; }, function (v) {
+    cfg.sensor = v; save();
+    if (v) startHeading(); else stopHeading();
+  });
 }
 function updateSettingInfo() {
   if (loc.lat === null) { $('setDeclVal').textContent = '--'; $('setDeclInfo').textContent = '未获取位置'; return; }
@@ -578,6 +690,10 @@ function updateSettingInfo() {
 /* ---------------- 事件绑定 ---------------- */
 function bindUI() {
   $('btnGps').onclick = function () { Src.startGps(); gpsChip('定位中…', 'idle'); setTabHint(); };
+  $('btnHdg').onclick = function () { startHeading(); };
+  $('btnHdgStop').onclick = function () { stopHeading(); };
+  $('btnLocSet').onclick = function () { Src.openLocationSettings(); };
+  $('btnPermSet').onclick = function () { Src.openAppSettings(); };
   $('btnGpsStop').onclick = function () { Src.stopGps(); };
   $('btnManual').onclick = function () {
     const la = parseFloat($('mLat').value), lo = parseFloat($('mLon').value);
@@ -599,10 +715,11 @@ function bindUI() {
     r.forEach(function (x) {
       const d = document.createElement('div');
       d.className = 'sat-item';
-      d.innerHTML = '<div class="orb">' + fmtLon(x.lon).slice(0, 6) + '</div><div class="nm"><b>' + esc(x.name) + '</b><s>' + fmtLat(x.lat) + ' / ' + fmtLon(x.lon) + '</s></div>';
+      d.innerHTML = '<div class="orb">' + fmtLon(x.lon).slice(0, 6) + '</div><div class="nm"><b>' + esc(x.name) + '</b><s>' + esc(regionPath(x)) + ' ' + fmtLat(x.lat) + ' / ' + fmtLon(x.lon) + '</s></div>';
       d.onclick = function () {
         const tgt = x;
         loc = { lat: tgt.lat, lon: tgt.lon, alt: 0, acc: null, provider: '', ts: Date.now(), src: 'region', label: tgt.name };
+        applyRegionByCode(tgt.code);
         setLocUI(); saveLoc(); renderAll();
         $('rSearch').value = ''; box.classList.add('hidden');
       };
@@ -668,11 +785,19 @@ function boot() {
     for (let i = 0; i < SATS.length; i++) { if (satKey(SATS[i]) === cfg.lastSat) { satIdx = i; break; } }
   }
   setLocUI();
+  if (Src.isNative) $('nativeOnly').hidden = false;
   renderAll();
   /* 恢复页签 */
   if (cfg.lastTab === 'region') showTab('region');
   /* 常用场景下自动启动 GPS */
   if (cfg.lastTab !== 'region' && (!loc.src || loc.src === 'gps')) Src.startGps();
+  /* 实时方向：进入即开启（可在设置里关掉） */
+  if (cfg.sensor) startHeading();
+  document.addEventListener('visibilitychange', function () {
+    if (!cfg.sensor) return;
+    if (document.hidden) { if (H.on && !cmp.on) Src.stopCompass(); }
+    else if (H.on && !cmp.on) Src.startCompass();
+  });
   /* iOS 需要手势请求方向传感器权限 */
   const req = function () {
     const D = window.DeviceOrientationEvent;

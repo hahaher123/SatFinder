@@ -119,11 +119,12 @@ class MainActivity : AppCompatActivity() {
     // ===================== GPS =====================
     private val locListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
-            val hasAlt = location.hasAltitude()
-            val alt = if (hasAlt) location.altitude else 0.0
+            val alt = if (location.hasAltitude()) location.altitude else 0.0
             val acc = if (location.hasAccuracy()) location.accuracy.toDouble() else -1.0
             val provider = location.provider ?: "unknown"
-            runJs("window.SatNative.onFix(${location.latitude},${location.longitude},$alt,$acc,'$provider')")
+            firstFixAt = System.currentTimeMillis()
+            /* cached=0：真实定位，拿到后可以停止监听省电 */
+            runJs("window.SatNative.onFix(${location.latitude},${location.longitude},$alt,$acc,'$provider',0)")
             status("已定位 · ${provider}${if (acc > 0) " ±${acc.toInt()}m" else ""}", "ok")
         }
 
@@ -131,64 +132,104 @@ class MainActivity : AppCompatActivity() {
         override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
         override fun onProviderEnabled(provider: String) {}
         override fun onProviderDisabled(provider: String) {
-            status("系统定位已关闭，请开启 GPS", "err")
+            status("系统定位已关闭，请开启位置服务", "err")
         }
     }
 
-    private fun hasLocPermission(): Boolean =
+    private var firstFixAt = 0L
+    private var watchStartedAt = 0L
+    private val timeoutTick = object : Runnable {
+        override fun run() {
+            if (firstFixAt == 0L && watchStartedAt > 0) {
+                val sec = (System.currentTimeMillis() - watchStartedAt) / 1000
+                if (sec >= 45) {
+                    status("未拿到卫星定位（${sec}s）：请在室外开阔处等待几秒；或用「行政区选择」继续", "err")
+                    mainHandler.removeCallbacks(this); return
+                }
+                status("正在搜索卫星…（已 ${sec}s，首次定位在室内可能较慢）", "searching")
+                mainHandler.postDelayed(this, 5000)
+            }
+        }
+    }
+
+    private fun hasFine(): Boolean =
         ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
                 PackageManager.PERMISSION_GRANTED
 
+    private fun hasCoarse(): Boolean =
+        hasFine() || ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED
+
+    /** true=可用地位；false=连粗略位置都没有，需要先申请权限 */
+    private fun requestPermissionIfNeeded(): Boolean {
+        if (hasCoarse()) return true
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+            REQ_LOC
+        )
+        return false
+    }
+
     @SuppressLint("MissingPermission")
     private fun startGps() {
-        if (!hasLocPermission()) {
-            ActivityCompat.requestPermissions(
-                this,
-                arrayOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                ),
-                REQ_LOC
-            )
+        if (!requestPermissionIfNeeded()) {
+            status("正在请求定位权限…", "idle")
             return
         }
-        if (!locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) &&
-            !locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
-        ) {
-            status("系统定位未开启，请在设置中打开", "err")
+        val gpsOn = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)
+        val netOn = locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+        if (!gpsOn && !netOn) {
+            status("位置服务未开启：请打开系统「位置信息」开关", "err")
             return
         }
-        if (gpsRunning) return
+        if (gpsRunning || netRunning) return
+
+        watchStartedAt = System.currentTimeMillis()
+        firstFixAt = 0L
+        val fine = hasFine()
         status("正在搜索卫星…", "searching")
-        val minTime = 1500L
-        val minDist = 0f
-        try {
-            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                locationManager.requestLocationUpdates(
-                    LocationManager.GPS_PROVIDER, minTime, minDist, locListener
-                )
+
+        /* 只有粗略位置权限时，只允许注册网络定位；无一注册成功要如实报错 */
+        var registered = 0
+        if (fine && gpsOn) {
+            try {
+                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, locListener)
                 gpsRunning = true
+                registered++
+            } catch (e: Exception) {
+                status("GPS 注册失败：${e.message}", "err")
             }
-        } catch (_: Exception) {}
-        try {
-            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                locationManager.requestLocationUpdates(
-                    LocationManager.NETWORK_PROVIDER, minTime, minDist, locListener
-                )
+        }
+        if (netOn) {
+            try {
+                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1500L, 0f, locListener)
                 netRunning = true
+                registered++
+            } catch (e: Exception) {
+                status("网络定位注册失败：${e.message}", "err")
             }
-        } catch (_: Exception) {}
-        // 先用最后已知位置兜底，避免长时间空白
+        }
+        if (registered == 0) {
+            status("无法注册定位监听：请检查位置权限是否为「精确位置」", "err")
+            return
+        }
+
+        /* 最后已知位置仅作为占位，不停止后续的真实定位监听 */
         try {
             val last = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
                 ?: locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
             if (last != null) {
                 val alt = if (last.hasAltitude()) last.altitude else 0.0
                 val acc = if (last.hasAccuracy()) last.accuracy.toDouble() else -1.0
-                runJs("window.SatNative.onFix(${last.latitude},${last.longitude},$alt,$acc,'last')")
-                status("已定位 · 缓存位置", "ok")
+                /* cached=1：缓存位置，UI 标注但继续监听真值 */
+                runJs("window.SatNative.onFix(${last.latitude},${last.longitude},$alt,$acc,'cached',1)")
+                status("已用缓存位置，正在等待刷新…", "idle")
             }
         } catch (_: Exception) {}
+
+        mainHandler.removeCallbacks(timeoutTick)
+        mainHandler.postDelayed(timeoutTick, 5000)
     }
 
     private fun stopGps() {
@@ -200,7 +241,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun status(text: String, code: String) {
-        runJs("window.SatNative.onGpsStatus(${quote(text)},${quote(code)})")
+        val diag = try { locationDiagnostics() } catch (_: Exception) { "" }
+        runJs("window.SatNative.onGpsStatus(${quote(text)},${quote(code)},${quote(diag)})")
     }
 
     private fun quote(s: String) = "'" + s.replace("\\", "\\\\").replace("'", "\\'") + "'"
@@ -334,6 +376,37 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface fun version(): String = "1.0"
+
+        /** 打开系统「位置信息」设置页 */
+        @JavascriptInterface fun openLocationSettings() {
+            try {
+                startActivity(android.content.Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            } catch (_: Exception) {}
+        }
+
+        /** 打开本应用详情页（用于手动授予定位权限） */
+        @JavascriptInterface fun openAppSettings() {
+            try {
+                val i = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                i.data = android.net.Uri.parse("package:$packageName")
+                startActivity(i)
+            } catch (_: Exception) {}
+        }
+
+        /** 定位自检：权限 + 各 Provider 开关状态，用于现场排查 */
+        @JavascriptInterface fun locationDiagnostics(): String {
+            return try {
+                val fine = hasFine()
+                val coarse = hasCoarse()
+                val gpsOn = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)
+                val netOn = locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+                "权限:${if (fine) "精确" else if (coarse) "粗略" else "未授予"}" +
+                    " GPS:${if (gpsOn) "开" else "关"}" +
+                    " 网络:${if (netOn) "开" else "关"}" +
+                    " 监听:${if (gpsRunning || netRunning) "已注册" else "未注册"}" +
+                    " SDK:${Build.VERSION.SDK_INT}"
+            } catch (e: Exception) { "诊断失败:${e.message}" }
+        }
     }
 
     private fun buzz(ms: Long) {

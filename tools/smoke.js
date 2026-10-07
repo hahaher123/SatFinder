@@ -53,7 +53,7 @@ function flush(ms) { return new Promise((r) => setTimeout(r, ms)); }
 (async function run() {
   await flush(120);
   console.log('== 启动 ==');
-  assert(doc.querySelectorAll('.sat-item').length > 0, '卫星列表渲染', doc.querySelectorAll('.sat-item').length + ' 项');
+  assert($('satSel').options.length > 0, '卫星下拉渲染', $('satSel').options.length + ' 项');
   assert($('rProv').options.length === 32, '省级下拉(31省+占位)', $('rProv').options.length + ' 项');
 
   console.log('== GPS 定位（mock）==');
@@ -62,13 +62,14 @@ function flush(ms) { return new Promise((r) => setTimeout(r, ms)); }
     '状态徽章', $('gpsChip').textContent);
 
   console.log('== 选择中星9C 92.2°E ==');
-  const items = Array.from(doc.querySelectorAll('.sat-item'));
-  const target = items.find((e) => e.textContent.indexOf('92.2') >= 0);
-  assert(!!target, '找到目标卫星');
-  const idx = parseInt(target.dataset.i, 10);
-  win.confirm = () => true;
-  target.querySelector('.nm b').dispatchEvent(new win.Event('click', { bubbles: true }));
+  const sel = $('satSel');
+  const opt = Array.from(sel.options).find((o) => o.textContent.indexOf('92.2') >= 0);
+  assert(!!opt, '下拉中找到目标卫星', opt && opt.textContent);
+  const idx = parseInt(opt.value, 10);
+  sel.value = opt.value;
+  sel.dispatchEvent(new win.Event('change'));
   await flush(30);
+  assert(sel.value === String(idx), '下拉选中态保持', sel.value);
   const s = win.SATLIB.SATS[idx];
   console.log('       卫星=' + s[1] + ' @' + s[0]);
   assert(Math.abs(parseFloat($('aEl').textContent) - 37.51) < 0.05, '仰角', $('aEl').textContent);
@@ -81,6 +82,13 @@ function flush(ms) { return new Promise((r) => setTimeout(r, ms)); }
   console.log('== 记住上次卫星（持久化）==');
   const saved = JSON.parse(win.localStorage.getItem('satfinder.v1') || 'null');
   assert(saved && saved.lastSat === (s[0] + '|' + s[1]), 'lastSat 已写入', saved && saved.lastSat);
+
+  $('btnStar').dispatchEvent(new win.Event('click'));
+  await flush(20);
+  assert($('btnStar').className.indexOf('on') >= 0, '收藏按钮生效');
+  assert(sel.options[0].textContent.indexOf('\u2605') >= 0 || Array.from(sel.options).some(o => o.textContent.indexOf('\u2605') >= 0), '收藏项带星标');
+  $('btnStar').dispatchEvent(new win.Event('click'));
+  await flush(20);
 
   console.log('== 行政区联动 ==');
   $('rProv').value = '11';
@@ -107,6 +115,10 @@ function flush(ms) { return new Promise((r) => setTimeout(r, ms)); }
   hits[0].dispatchEvent(new win.Event('click', { bubbles: true }));
   await flush(20);
   assert($('gLon').textContent.indexOf('121') >= 0, '点击后切换到上海浦东', $('gLon').textContent);
+  assert($('rProv').value === '31', '省下拉回填', $('rProv').value + ' / ' + $('rProv').selectedOptions[0].textContent);
+  assert($('rCity').value === '3101', '市下拉回填', $('rCity').value + ' / ' + ($('rCity').selectedOptions[0] || {}).textContent);
+  assert($('rDist').value === '310115', '区县下拉回填', $('rDist').value + ' / ' + ($('rDist').selectedOptions[0] || {}).textContent);
+  assert($('rCoord').textContent.indexOf('浦东') >= 0, '坐标行显示命中项', $('rCoord').textContent);
 
   console.log('== 罗盘页 ==');
   $('btnAim').dispatchEvent(new win.Event('click'));

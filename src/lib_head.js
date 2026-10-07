@@ -62,23 +62,24 @@ function fmtLon(v) { return Math.abs(v).toFixed(4) + '°' + (v >= 0 ? 'E' : 'W')
  *  字符串格式：每条「代码,父代码,名称,经度,纬度」，条目之间用 ";" 分隔
  * ----------------------------------------------------------- */
 const REGIONS = (function () {
-  function parse(str) {
+  /* level: 0=省 1=市 2=区县 */
+  function parse(str, level) {
     const out = {};
     if (!str) return out;
     str.split(';').forEach(function (line) {
       if (!line) return;
       const p = line.split(',');
       if (p.length < 5) return;
-      out[p[0]] = { code: p[0], parent: p[1], name: p[2], lon: parseFloat(p[3]), lat: parseFloat(p[4]) };
+      out[p[0]] = { code: p[0], parent: p[1], name: p[2], lon: parseFloat(p[3]), lat: parseFloat(p[4]), level: level };
     });
     return out;
   }
   let P = null, C = null, D = null;
   function init() {
     if (P) return;
-    P = parse(window.REGIONS_DATA && window.REGIONS_DATA.p);
-    C = parse(window.REGIONS_DATA && window.REGIONS_DATA.c);
-    D = parse(window.REGIONS_DATA && window.REGIONS_DATA.d);
+    P = parse(window.REGIONS_DATA && window.REGIONS_DATA.p, 0);
+    C = parse(window.REGIONS_DATA && window.REGIONS_DATA.c, 1);
+    D = parse(window.REGIONS_DATA && window.REGIONS_DATA.d, 2);
   }
   function list(obj) {
     const arr = [];
