@@ -16,3 +16,8 @@ tools/_shot.html
 tools/_shot*.png
 _ci.out
 dist/
+_getlog.py
+_net.py
+_joblog.txt
+_tmp.bin
+build.log
