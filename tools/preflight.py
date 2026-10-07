@@ -1,11 +1,15 @@
 # -*- coding: utf-8 -*-
 """推送前离线预检（本机无 JDK/Android SDK，用静态规则拦截 CI 才会暴露的低级错误）。
 
-覆盖三类已真实踩过的坑：
+覆盖四类已真实踩过的坑：
   1. Kotlin 跨作用域引用：MainActivity 里调用只在内部类 JsBridge 中声明的方法
      （CI 报 `Unresolved reference: xxx`）。
   2. 重复注解：同一注解连写两遍（`@SuppressLint(...)` 写两次）。
   3. `R.<type>.<name>` 引用的资源不存在（CI 报 `Unresolved reference: color/bg`）。
+  4. 内部类里裸调用与自身同名的方法（`mainHandler.post { startGps() }`）：
+     Kotlin 会解析到内部类自己的方法 -> 无限递归自我投递，外层逻辑永不执行，
+     且不报编译错、不抛异常，只在运行期表现为「点了没反应 + CPU 拉满」。
+     必须写成 `this@MainActivity.startGps()`。
 另加：assets/index.html 是否与 src/ 同步（防止忘记重新 build）。
 
 用法：python tools/preflight.py
@@ -129,6 +133,21 @@ def check_kotlin(path=None):
             err('MainActivity 第 %d 行调用了只在内部类中声明的 %s()（CI: Unresolved reference）'
                 % (ln, name))
 
+    # --- 4. 内部类里裸调用同名方法 -> 无限递归自我投递 ---
+    for name, o, c, body in nested:
+        fns = set(re.findall(r'\bfun\s+(?:<[^>]*>\s*)?(\w+)\s*\(', body))
+        for fn in fns:
+            for cm2 in re.finditer(r'(?<![\w.$])' + re.escape(fn) + r'\s*\(', body):
+                s = cm2.start()
+                pre = body[max(0, s - 40):s]
+                if re.search(r'fun\s+$', pre):
+                    continue                      # 方法定义本身
+                if re.search(r'this@\w+\.\s*$', pre):
+                    continue                      # 已显式限定到外部类，正确写法
+                ln = src[:cls_open + 1 + o + 1 + s].count('\n') + 1
+                err('第 %d 行：内部类 %s 中裸调用同名方法 %s()，会解析到自身造成无限递归 '
+                    '（应写 this@MainActivity.%s()）' % (ln, name, fn, fn))
+
     # --- 3. R.<type>.<name> 资源引用 ---
     res_names = {}
     if os.path.isdir(RES):
@@ -168,11 +187,25 @@ def check_assets_synced():
         err('assets/index.html 与 src/ 不同步（已重新生成，请 git add）')
 
 
+def check_version_consistent():
+    """JsBridge.version() 与 app/build.gradle 的 versionName 必须一致。"""
+    gradle = os.path.join(BASE, 'app', 'build.gradle')
+    if not (os.path.exists(gradle) and os.path.exists(KT)):
+        return
+    gt = io.open(gradle, encoding='utf-8').read()
+    gm = re.search(r"versionName\s+['\"]([^'\"]+)['\"]", gt)
+    kt = io.open(KT, encoding='utf-8').read()
+    km = re.search(r'fun\s+version\(\)\s*:\s*String\s*=\s*"([^"]*)"', kt)
+    if gm and km and gm.group(1) != km.group(1):
+        err('版本号不一致：build.gradle=%s 但 JsBridge.version()=%s' % (gm.group(1), km.group(1)))
+
+
 def main():
     only = sys.argv[1] if len(sys.argv) > 1 else None
     check_kotlin(only)
     if not only:
         check_assets_synced()
+        check_version_consistent()
     if problems:
         print('PREFLIGHT: FAIL')
         for p in problems:

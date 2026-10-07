@@ -849,22 +849,28 @@ function loadLoc() {
 const Native = (typeof window.SatBridge !== 'undefined') ? window.SatBridge : null;
 window.SatNative = window.SatNative || {};
 
+/* 桥调用失败必须留痕：原来的空 catch 会把「原生根本没响应」这类问题完全藏住
+   （v1.1 的定位不触发 bug 就是这么被掩盖的，全靠 logcat 才挖出来） */
+function bridgeLog(msg) {
+  try { if (Native && Native.log) Native.log('[bridge] ' + msg); } catch (e) {}
+}
+
 const Src = {
   isNative: !!Native,
   startGps: function () {
-    if (Native) { try { Native.startGps(); return; } catch (e) {} }
+    if (Native) { try { Native.startGps(); return; } catch (e) { bridgeLog('startGps 抛异常: ' + e); } }
     webGpsStart();
   },
   stopGps: function () {
-    if (Native) { try { Native.stopGps(); return; } catch (e) {} }
+    if (Native) { try { Native.stopGps(); return; } catch (e) { bridgeLog('stopGps 抛异常: ' + e); } }
     webGpsStop();
   },
   startCompass: function () {
-    if (Native) { try { Native.startCompass(); return; } catch (e) {} }
+    if (Native) { try { Native.startCompass(); return; } catch (e) { bridgeLog('startCompass 抛异常: ' + e); } }
     webCmpStart();
   },
   stopCompass: function () {
-    if (Native) { try { Native.stopCompass(); return; } catch (e) {} }
+    if (Native) { try { Native.stopCompass(); return; } catch (e) { bridgeLog('stopCompass 抛异常: ' + e); } }
     webCmpStop();
   },
   keepOn: function (v) {
@@ -882,10 +888,10 @@ const Src = {
   toast: function (t) {
     if (Native) { try { Native.toast(t); return; } catch (e) {} }
   },
-  openLocationSettings: function () { if (Native) { try { Native.openLocationSettings(); } catch (e) {} } },
-  openAppSettings: function () { if (Native) { try { Native.openAppSettings(); } catch (e) {} } },
+  openLocationSettings: function () { if (Native) { try { Native.openLocationSettings(); } catch (e) { bridgeLog('openLocationSettings 抛异常: ' + e); } } },
+  openAppSettings: function () { if (Native) { try { Native.openAppSettings(); } catch (e) { bridgeLog('openAppSettings 抛异常: ' + e); } } },
   diag: function () {
-    if (Native) { try { return Native.locationDiagnostics() || ''; } catch (e) {} }
+    if (Native) { try { return Native.locationDiagnostics() || ''; } catch (e) { bridgeLog('locationDiagnostics 抛异常: ' + e); } }
     return '';
   }
 };
@@ -1616,8 +1622,15 @@ function boot() {
   renderAll();
   /* 恢复页签 */
   if (cfg.lastTab === 'region') showTab('region');
-  /* 常用场景下自动启动 GPS */
-  if (cfg.lastTab !== 'region' && (!loc.src || loc.src === 'gps')) Src.startGps();
+  /* 打开即定位：只要不是停在行政区页，就主动要一次位置 */
+  if (cfg.lastTab !== 'region') Src.startGps();
+  /* 现场诊断：把启动态写进 logcat（adb logcat -s SatFinder-JS 可见） */
+  bridgeLog('boot native=' + Src.isNative + ' lastTab=' + cfg.lastTab + ' locSrc=' + loc.src +
+            ' sensor=' + cfg.sensor + ' diag=' + Src.diag());
+  setTimeout(function () {
+    bridgeLog('boot+1.5s lat=' + loc.lat + ' lon=' + loc.lon + ' src=' + loc.src +
+              ' chip=' + ($('gpsChip') ? $('gpsChip').textContent : '') + ' diag=' + Src.diag());
+  }, 1500);
   /* 实时方向：进入即开启（可在设置里关掉） */
   if (cfg.sensor) startHeading();
   document.addEventListener('visibilitychange', function () {

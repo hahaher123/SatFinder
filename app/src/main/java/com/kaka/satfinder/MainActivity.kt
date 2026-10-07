@@ -24,7 +24,9 @@ import android.os.VibratorManager
 import android.view.KeyEvent
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -64,6 +66,17 @@ class MainActivity : AppCompatActivity() {
         setupWebView()
         locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        /*
+         * 不把权限申请完全交给页面 JS：原生这里先要一次。
+         * 这样即使 JS 桥出问题，用户也能看到系统权限框，不至于「打开 App 毫无反应」。
+         */
+        if (!hasCoarse()) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                REQ_LOC
+            )
+        }
         web.loadUrl("file:///android_asset/index.html")
     }
 
@@ -81,7 +94,16 @@ class MainActivity : AppCompatActivity() {
         s.textZoom = 100
         s.loadWithOverviewMode = false
         s.useWideViewPort = true
+        /* 兜底通道：万一 JS 桥不可用，页面里的 navigator.geolocation 还能用 */
+        s.setGeolocationEnabled(true)
         web.setBackgroundColor(android.graphics.Color.parseColor("#F2F4F7"))
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onGeolocationPermissionsShowPrompt(
+                origin: String?, callback: GeolocationPermissions.Callback?
+            ) {
+                callback?.invoke(origin, hasCoarse(), false)
+            }
+        }
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean = true
         }
@@ -124,6 +146,7 @@ class MainActivity : AppCompatActivity() {
             val acc = if (location.hasAccuracy()) location.accuracy.toDouble() else -1.0
             val provider = location.provider ?: "unknown"
             firstFixAt = System.currentTimeMillis()
+            android.util.Log.d(TAG, "onFix: $provider lat=$latitude lon=$longitude acc=$acc")
             /* cached=0：真实定位，拿到后可以停止监听省电 */
             runJs("window.SatNative.onFix(${location.latitude},${location.longitude},$alt,$acc,'$provider',0)")
             status("已定位 · ${provider}${if (acc > 0) " ±${acc.toInt()}m" else ""}", "ok")
@@ -174,6 +197,7 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("MissingPermission")
     private fun startGps() {
+        android.util.Log.d(TAG, "startGps: fine=${hasFine()} coarse=${hasCoarse()} gpsRun=$gpsRunning netRun=$netRunning")
         if (!requestPermissionIfNeeded()) {
             status("正在请求定位权限…", "idle")
             return
@@ -184,7 +208,19 @@ class MainActivity : AppCompatActivity() {
             status("位置服务未开启：请打开系统「位置信息」开关", "err")
             return
         }
-        if (gpsRunning || netRunning) return
+        /*
+         * 已注册时的处理：短时间内的重复点击直接忽略；
+         * 若注册很久仍无结果（例如移到室内后 provider 停摆），先撤销旧注册再重新注册，
+         * 否则用户再点「开始定位」会永远没反应。
+         */
+        if (gpsRunning || netRunning) {
+            val idleMs = if (firstFixAt > 0) System.currentTimeMillis() - firstFixAt
+            else System.currentTimeMillis() - watchStartedAt
+            if (idleMs < 20000) return
+            android.util.Log.d(TAG, "startGps: 已注册但 ${idleMs / 1000}s 无结果，重新注册")
+            try { locationManager.removeUpdates(locListener) } catch (_: Exception) {}
+            gpsRunning = false; netRunning = false
+        }
 
         watchStartedAt = System.currentTimeMillis()
         firstFixAt = 0L
@@ -231,12 +267,14 @@ class MainActivity : AppCompatActivity() {
 
         mainHandler.removeCallbacks(timeoutTick)
         mainHandler.postDelayed(timeoutTick, 5000)
+        android.util.Log.d(TAG, "startGps: registered=$registered gpsRun=$gpsRunning netRun=$netRunning")
     }
 
     private fun stopGps() {
         if (gpsRunning || netRunning) {
             try { locationManager.removeUpdates(locListener) } catch (_: Exception) {}
             gpsRunning = false; netRunning = false
+            android.util.Log.d(TAG, "stopGps: 已撤销监听")
             status("定位已停止", "idle")
         }
     }
@@ -299,6 +337,7 @@ class MainActivity : AppCompatActivity() {
     private fun startCompass() {
         if (cmpRunning) return
         val rv = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        android.util.Log.d(TAG, "startCompass: rotationVector=${rv != null}")
         if (rv != null) {
             sensorManager.registerListener(rvListener, rv, SensorManager.SENSOR_DELAY_GAME)
             cmpRunning = true
@@ -349,10 +388,18 @@ class MainActivity : AppCompatActivity() {
 
     // ===================== JS Bridge =====================
     private inner class JsBridge {
-        @JavascriptInterface fun startGps() { mainHandler.post { startGps() } }
-        @JavascriptInterface fun stopGps() { mainHandler.post { stopGps() } }
-        @JavascriptInterface fun startCompass() { mainHandler.post { startCompass() } }
-        @JavascriptInterface fun stopCompass() { mainHandler.post { stopCompass() } }
+        /*
+         * 【必须写 this@MainActivity. 前缀】
+         * JsBridge 是内部类，若裸写 startGps()，Kotlin 会优先解析到 JsBridge 自己的同名方法，
+         * 于是 mainHandler.post { startGps() } 变成「无限自我投递」：
+         * 外层真正的定位逻辑永远不执行，主线程还被刷满消息（实测 CPU 107%）。
+         * 现象就是「点了定位没反应、传感器没数据、结果页只有一根指针」。
+         * tools/preflight.py 已加入该模式的静态检查。
+         */
+        @JavascriptInterface fun startGps() { mainHandler.post { this@MainActivity.startGps() } }
+        @JavascriptInterface fun stopGps() { mainHandler.post { this@MainActivity.stopGps() } }
+        @JavascriptInterface fun startCompass() { mainHandler.post { this@MainActivity.startCompass() } }
+        @JavascriptInterface fun stopCompass() { mainHandler.post { this@MainActivity.stopCompass() } }
 
         @JavascriptInterface fun keepScreenOn(on: Boolean) {
             mainHandler.post {
@@ -376,7 +423,8 @@ class MainActivity : AppCompatActivity() {
             mainHandler.post { Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show() }
         }
 
-        @JavascriptInterface fun version(): String = "1.1"
+        /** 需与 app/build.gradle 的 versionName 一致（tools/preflight.py 会校验） */
+        @JavascriptInterface fun version(): String = "1.2"
 
         /** 页面诊断日志 -> logcat（tag: SatFinder-JS） */
         @JavascriptInterface fun log(msg: String) {
@@ -449,5 +497,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    companion object { private const val REQ_LOC = 1001 }
+    companion object {
+        private const val REQ_LOC = 1001
+        private const val TAG = "SatFinder-Native"
+    }
 }
