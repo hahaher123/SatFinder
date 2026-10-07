@@ -85,3 +85,19 @@ jobs:
             签名的版本，请先卸载旧版本再安装（本仓库自 v1.2 起使用固定签名，后续可直接覆盖升级）。
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 把 APK 推到 apk-latest 分支（便于本地 git 直接取包，免走 API）
+        if: success()
+        run: |
+          SHA=$(git rev-parse --short HEAD)
+          cp out/*.apk /tmp/
+          git config user.name "ci-bot"
+          git config user.email "ci-bot@users.noreply.github.com"
+          git checkout --orphan apk-latest
+          git rm -rf --cached . -q || true
+          rm -rf ./* 2>/dev/null || true
+          cp /tmp/*.apk .
+          git add -f ./*.apk
+          git commit -m "APK 构建产物 #${{ github.run_number }} ($SHA)" -q
+          git push origin HEAD:refs/heads/apk-latest --force
+          echo "已推送到 apk-latest 分支"
