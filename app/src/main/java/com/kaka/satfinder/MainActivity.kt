@@ -249,7 +249,11 @@ class MainActivity : AppCompatActivity() {
         if (gpsRunning || netRunning) {
             val idleMs = if (firstFixAt > 0) System.currentTimeMillis() - firstFixAt
             else System.currentTimeMillis() - watchStartedAt
-            if (idleMs < 20000) return
+            if (idleMs < 20000) {
+                /* 重复点「开始定位」也要有反馈，否则同样像按钮失效 */
+                status("正在定位中…（已 ${idleMs / 1000}s，室内可能较慢）", "searching")
+                return
+            }
             android.util.Log.d(TAG, "startGps: 已注册但 ${idleMs / 1000}s 无结果，重新注册")
             try { locationManager.removeUpdates(locListener) } catch (_: Exception) {}
             gpsRunning = false; netRunning = false
@@ -304,12 +308,27 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopGps(quiet: Boolean = false) {
-        if (gpsRunning || netRunning) {
+        val was = gpsRunning || netRunning
+        if (was) {
             try { locationManager.removeUpdates(locListener) } catch (_: Exception) {}
             gpsRunning = false; netRunning = false
-            android.util.Log.d(TAG, "stopGps: 已撤销监听 quiet=$quiet")
-            /* quiet=true 用于「拿到定位后自动收工」，不能把刚显示的成功状态覆盖掉 */
-            if (!quiet) status("定位已停止", "idle")
+        }
+        /*
+         * 无论此前是否在监听都要撤掉超时轮询：否则用户在搜索中点「停止」后，
+         * 5 秒后 timeoutTick 又会把界面刷回「正在搜索卫星…」，看起来像没停掉。
+         */
+        mainHandler.removeCallbacks(timeoutTick)
+        if (was) watchStartedAt = 0L
+        android.util.Log.d(TAG, "stopGps: was=$was quiet=$quiet")
+        if (!quiet) {
+            /*
+             * 手动点「停止」必须总有反馈：定位成功后原生已自动收工（was=false），
+             * 若这里静默返回，用户会以为按钮失效。
+             */
+            status(
+                if (was) "已停止定位" else "当前未在定位（已获取的位置仍参与计算），点「开始定位」可重新获取",
+                if (was) "idle" else "ok"
+            )
         }
     }
 
@@ -463,7 +482,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         /** 需与 app/build.gradle 的 versionName 一致（tools/preflight.py 会校验） */
-        @JavascriptInterface fun version(): String = "1.2"
+        @JavascriptInterface fun version(): String = "1.3"
 
         /** 页面诊断日志 -> logcat（tag: SatFinder-JS） */
         @JavascriptInterface fun log(msg: String) {
