@@ -98,10 +98,11 @@ class MainActivity : AppCompatActivity() {
         s.setGeolocationEnabled(true)
         web.setBackgroundColor(android.graphics.Color.parseColor("#F2F4F7"))
         web.webChromeClient = object : WebChromeClient() {
+            /* 参数必须用非空类型：SDK 里这两个参数带 @NonNull 注解 */
             override fun onGeolocationPermissionsShowPrompt(
-                origin: String?, callback: GeolocationPermissions.Callback?
+                origin: String, callback: GeolocationPermissions.Callback
             ) {
-                callback?.invoke(origin, hasCoarse(), false)
+                callback.invoke(origin, hasCoarse(), false)
             }
         }
         web.webViewClient = object : WebViewClient() {

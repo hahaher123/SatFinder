@@ -35,7 +35,20 @@ jobs:
         run: gradle wrapper --gradle-version 8.9 --distribution-type bin
 
       - name: 编译
-        run: ./gradlew assembleDebug --stacktrace
+        run: |
+          set -o pipefail
+          ./gradlew assembleDebug --stacktrace 2>&1 | tee build.log
+
+      - name: 编译失败时把日志推回仓库
+        # 便于在本地用 git 取日志（api.github.com 在内网时常不可达）
+        if: failure()
+        run: |
+          test -s build.log || exit 0
+          git config user.name "ci-bot"
+          git config user.email "ci-bot@users.noreply.github.com"
+          git add -f build.log
+          git commit -m "CI 编译失败日志 #${{ github.run_number }}"
+          git push origin HEAD:refs/heads/ci-log-${{ github.run_number }}
 
       - name: 重命名 APK
         run: |
