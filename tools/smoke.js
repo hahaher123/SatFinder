@@ -226,6 +226,8 @@ function lsAll(w) {
   await flush(20);
   assert(!$('settings').className.includes('hidden'), '设置页打开');
   assert($('setDeclVal').textContent.indexOf('°') > 0, '磁偏角显示', $('setDeclVal').textContent);
+  assert(($('setSatCnt').textContent || '').indexOf('颗') >= 0,
+    '「数据结构」行已填充（原来没有任何代码写过它，永远是 --）', $('setSatCnt').textContent);
   $('setDeclMode').value = 'manual';
   $('setDeclMode').dispatchEvent(new win.Event('change'));
   await flush(20);
@@ -235,6 +237,43 @@ function lsAll(w) {
   await flush(20);
   assert($('resMeta').textContent.indexOf('-10.00') >= 0, '手动磁偏角生效', $('resMeta').textContent.match(/磁偏角[^（]*/)[0]);
   win.SatApp.onBack();
+
+  console.log('== 实时方向按钮始终有反馈 ==');
+  /* 与「定位停止按钮点了没反应」同一类问题：状态已经是目标状态时直接 return，
+     用户点了按钮看不到任何变化，会判定按钮坏了。这里要求两种"无操作"也给出说明。 */
+  assert(win.SatApp.debug().liveOn === false, '前置：实时方向当前是关闭的');
+  $('btnHdgStop').dispatchEvent(new win.Event('click'));
+  await flush(30);
+  assert($('liveHint').textContent.indexOf('未开启实时方向') >= 0,
+    '已停止时再点「停止」：给出说明而不是静默', $('liveHint').textContent);
+  $('btnHdg').dispatchEvent(new win.Event('click'));
+  await flush(30);
+  assert(win.SatApp.debug().liveOn === true, '点「开启实时方向」生效');
+  $('btnHdg').dispatchEvent(new win.Event('click'));
+  await flush(30);
+  assert($('liveHint').textContent.indexOf('已在运行') >= 0,
+    '已开启时再点「开启」：给出说明', $('liveHint').textContent);
+  $('btnHdgStop').dispatchEvent(new win.Event('click'));
+  await flush(30);
+  assert(win.SatApp.debug().liveOn === false, '再点「停止」可真正关闭');
+  assert($('setSensor').className.indexOf('on') < 0,
+    '停止后设置页开关同步为「关」（原来仍显示 ON，与事实不符）', $('setSensor').className);
+  $('btnHdg').dispatchEvent(new win.Event('click'));
+  await flush(30);
+  assert($('setSensor').className.indexOf('on') >= 0, '开启后设置页开关同步为「开」', $('setSensor').className);
+
+  console.log('== 恢复默认设置 ==');
+  const satBefore = win.SatApp.debug().satIdx;
+  const keyBefore = (JSON.parse(win.localStorage.getItem('satfinder.v1') || '{}') || {}).lastSat;
+  $('btnReset').dispatchEvent(new win.Event('click'));
+  await flush(60);
+  const keyAfter = (JSON.parse(win.localStorage.getItem('satfinder.v1') || '{}') || {}).lastSat;
+  assert(satBefore >= 0, '前置：重置前已选中一颗卫星', 'satIdx=' + satBefore);
+  assert(win.SatApp.debug().satIdx === satBefore, '重置后当前选中的卫星不变');
+  assert(!!keyAfter && keyAfter === keyBefore,
+    '重置不会清掉卫星记忆（否则重启后又变「请选择卫星」，像记忆功能坏了）', String(keyAfter));
+  assert(win.SatApp.debug().liveOn === true && $('setSensor').className.indexOf('on') >= 0,
+    '重置后「实时方向」开关与实际状态一致', $('setSensor').className);
 
   console.log('== 跨会话持久化（重开 App 应恢复上次选中的卫星）==');
   /*

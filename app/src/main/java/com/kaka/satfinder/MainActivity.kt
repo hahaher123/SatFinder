@@ -53,6 +53,8 @@ class MainActivity : AppCompatActivity() {
     private var netRunning = false
     private var cmpRunning = false
     private var magAccuracy = 3
+    /** 是否已经主动申请过定位权限（用于区分「没问过」和「被永久拒绝」） */
+    private var askedLoc = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,6 +73,7 @@ class MainActivity : AppCompatActivity() {
          * 这样即使 JS 桥出问题，用户也能看到系统权限框，不至于「打开 App 毫无反应」。
          */
         if (!hasCoarse()) {
+            askedLoc = true
             ActivityCompat.requestPermissions(
                 this,
                 arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
@@ -217,9 +220,23 @@ class MainActivity : AppCompatActivity() {
         hasFine() || ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) ==
         PackageManager.PERMISSION_GRANTED
 
-    /** true=可用地位；false=连粗略位置都没有，需要先申请权限 */
+    /**
+     * true=可用定位；false=连粗略位置都没有，需要先申请权限。
+     *
+     * 安卓 11+ 上被拒绝两次后系统会「静默拒绝」：requestPermissions 不再弹框、
+     * 也不回调，用户点「开始定位」看起来就是完全没反应。所以先判断是否已被永久拒绝，
+     * 直接给出可执行的指引（点「权限设置」手动开）。
+     */
     private fun requestPermissionIfNeeded(): Boolean {
         if (hasCoarse()) return true
+        if (askedLoc && !ActivityCompat.shouldShowRequestPermissionRationale(
+                this, Manifest.permission.ACCESS_FINE_LOCATION
+            )
+        ) {
+            status("定位权限已被拒绝，请点下方「权限设置」手动开启（或改用「行政区选择」）", "denied")
+            return false
+        }
+        askedLoc = true
         ActivityCompat.requestPermissions(
             this,
             arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
@@ -482,7 +499,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         /** 需与 app/build.gradle 的 versionName 一致（tools/preflight.py 会校验） */
-        @JavascriptInterface fun version(): String = "1.5"
+        @JavascriptInterface fun version(): String = "1.6"
 
         /** 页面诊断日志 -> logcat（tag: SatFinder-JS） */
         @JavascriptInterface fun log(msg: String) {

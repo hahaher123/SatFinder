@@ -1274,8 +1274,16 @@ function liveAzShown() {
   return cfg.azMode === 'mag' ? H.az : norm360(H.az + currentDecl());
 }
 function startHeading() {
-  if (H.on) return;
+  /*
+   * 已开启时也要有回应。这和「定位页停止按钮点了没反应」是同一类问题：
+   * 用户点了按钮却看不到任何变化，就会判定按钮坏了。
+   */
+  if (H.on) {
+    $('liveHint').textContent = '实时方向已在运行中；若数值长时间不刷新，请把手机平放做「8」字校准。';
+    return;
+  }
   H.on = true;
+  if ($('setSensor')) $('setSensor').classList.add('on');
   H.warned = false;
   $('liveBox').classList.remove('off');
   Src.startCompass();
@@ -1293,8 +1301,12 @@ function startHeading() {
   }, 3000);
 }
 function stopHeading() {
-  if (!H.on) return;
+  if (!H.on) {
+    $('liveHint').textContent = '当前未开启实时方向，点「开启实时方向」开始。';
+    return;
+  }
   H.on = false;
+  if ($('setSensor')) $('setSensor').classList.remove('on');
   $('liveBox').classList.add('off');
   Src.stopCompass();
   clearTimeout(H.timer); H.timer = null;
@@ -1404,7 +1416,11 @@ function renderResult() {
   else if (v.elev < 5) war.innerHTML = '<div class="warnbox">低仰角（' + v.elev.toFixed(1) + '°）：易受地形、树木和建筑物遮挡，实际接收需视通视条件而定。</div>';
 }
 function pad(n) { return n < 10 ? '0' + n : '' + n; }
-function renderAll() { fillSatSelect(); renderResult(); updateSettingInfo(); }
+function renderAll() {
+  fillSatSelect(); renderResult(); updateSettingInfo();
+  /* 设置页「数据结构」一行：原来没有任何代码写过它，永远停在 "--" */
+  if ($('setSatCnt')) $('setSatCnt').textContent = SATS.length + ' 颗';
+}
 
 /* ---------------- 罗盘页 ---------------- */
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -1487,8 +1503,14 @@ function loop() {
   const now = Date.now();
   const fresh = (now - cmp.last) < 1200;
   let az = cmp.az;
-  if (cmp.smoothed === null) cmp.smoothed = az;
-  else {
+  if (cmp.smoothed === null) {
+    /*
+     * 只在拿到「新鲜读数」时初始化平滑起点。
+     * 否则会拿打开罗盘前最后一次读数（实时方向关掉时可能是很久以前的朝向，
+     * 甚至初始值 0）当起点，第一个真实读数到达后指针会从错误位置缓慢转过去。
+     */
+    if (fresh) cmp.smoothed = az;
+  } else {
     const k = cfg.smooth;
     let d = az - cmp.smoothed;
     while (d > 180) d -= 360; while (d < -180) d += 360;
@@ -1497,7 +1519,7 @@ function loop() {
   const shown = cmp.freeze ? cmp.frozen : cmp.smoothed;
   $('gDial').setAttribute('transform', 'rotate(' + (-num(shown)) + ' 150 150)');
   $('gTarget').setAttribute('transform', 'rotate(' + (num(cmp.targetAz) - num(shown)) + ' 150 150)');
-  const diff = angDiff(shown, cmp.targetAz);
+  const diff = angDiff(num(shown), cmp.targetAz);
   const box = $('deltaBox');
   $('deltaNum').textContent = (diff >= 0 ? '+' : '') + diff.toFixed(1) + '°';
   const inTol = Math.abs(diff) <= cfg.tol;
@@ -1533,7 +1555,12 @@ function applySwitches() {
   bindSwitch($('setKeep'), function () { return cfg.keep; }, function (v) { cfg.keep = v; save(); if (cmp.on) Src.keepOn(v); });
   bindSwitch($('setSound'), function () { return cfg.sound; }, function (v) { cfg.sound = v; save(); pintodem('tglSound', v ? '提示音 开' : '提示音 关', v); });
   bindSwitch($('setVib'), function () { return cfg.vib; }, function (v) { cfg.vib = v; save(); pintodem('tglVib', v ? '震动 开' : '震动 关', v); });
-  bindSwitch($('setSensor'), function () { return cfg.sensor; }, function (v) {
+  /*
+   * 开关显示的是「当前是否真的在跑」，而不是单纯的配置值：
+   * 结果页的「停止」按钮会真正停掉实时方向，若开关仍显示 ON 就与事实不符
+   * （用户会以为按钮坏了）。它同时仍负责持久化「下次打开是否自动开启」。
+   */
+  bindSwitch($('setSensor'), function () { return H.on; }, function (v) {
     cfg.sensor = v; save();
     if (v) startHeading(); else stopHeading();
   });
@@ -1618,7 +1645,21 @@ function bindUI() {
   $('setSmooth').onchange = function () { cfg.smooth = parseFloat(this.value); save(); };
   $('btnReset').onclick = function () {
     const fav = cfg.fav.slice();
-    cfg = JSON.parse(JSON.stringify(DEFAULT_CFG)); cfg.fav = fav; save(); applyCfgUI(); applySwitches(); renderAll();
+    const keepSat = satIdx >= 0 ? satKey(SATS[satIdx]) : null;
+    cfg = JSON.parse(JSON.stringify(DEFAULT_CFG));
+    cfg.fav = fav;
+    /*
+     * 「恢复默认设置」不能把当前选中的卫星一起清掉：否则重置后重启，
+     * 下拉又变回「请选择卫星」，看上去就像刚修好的「记忆功能又坏了」。
+     */
+    cfg.lastSat = keepSat;
+    save();
+    applyCfgUI(); applySwitches(); renderAll();
+    showTab(cfg.lastTab);
+    /* 开关状态要真正落到传感器上：原来只改了 cfg.sensor，实时方向的实际开关没跟着变 */
+    if (cfg.sensor && !H.on) startHeading();
+    else if (!cfg.sensor && H.on) stopHeading();
+    Src.toast('已恢复默认设置');
   };
 }
 function setTabHint() { $('gMeta').textContent = '正在获取卫星定位，请在室外开阔处等待…'; }

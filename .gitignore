@@ -21,3 +21,4 @@ _net.py
 _joblog.txt
 _tmp.bin
 build.log
+.ciout/
