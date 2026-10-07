@@ -15,7 +15,13 @@ const DEFAULT_CFG = {
   lastTab: 'gps', lastSat: null, fav: [],
   region: { p: '', c: '', d: '' }
 };
-let cfg = load();
+/*
+ * cfg 的初始化放在文件中部（store / load 定义之后），不能写在这里：
+ *   const store 在本行下方才声明，此时仍处于「暂时性死区」，
+ *   load() 里的 store.getItem 会抛 ReferenceError，被 load() 的 catch 吞掉，
+ *   于是每次启动都读回默认配置 —— 卫星记忆 / 设置 / 上次页签 全都不会生效。
+ *   实证：localStorage 里明明存着 lastSat="85.5|中星10号"，重启后 satIdx 仍是 -1。
+ */
 /* 位置状态 */
 let loc = { lat: null, lon: null, alt: 0, acc: null, provider: '', ts: 0, src: null, label: '' };
 /* 卫星状态 */
@@ -60,6 +66,9 @@ function loadLoc() {
     if (s && isFinite(s.lat) && isFinite(s.lon)) loc = s;
   } catch (e) {}
 }
+
+/* cfg 初始化：必须在这里 —— store / DEFAULT_CFG / load 此时都已定义 */
+let cfg = load();
 
 /* ---------------- 原生 / Web 双通道 ---------------- */
 const Native = (typeof window.SatBridge !== 'undefined') ? window.SatBridge : null;
@@ -339,6 +348,16 @@ function fillSatSelect() {
     return;
   }
   const frag = document.createDocumentFragment();
+  /*
+   * 未选中时插一个占位项：否则下拉会默认显示第一颗卫星，
+   * 用户以为已经选中，结果区却写着「请选择一颗卫星」，很容易误判成"记忆没实现"。
+   */
+  if (satIdx < 0) {
+    const ph = document.createElement('option');
+    ph.value = '';
+    ph.textContent = '— 请选择卫星 —';
+    frag.appendChild(ph);
+  }
   idxs.forEach(function (i) {
     const o = document.createElement('option');
     o.value = String(i);
@@ -346,7 +365,7 @@ function fillSatSelect() {
     frag.appendChild(o);
   });
   sel.appendChild(frag);
-  if (satIdx >= 0) sel.value = String(satIdx);
+  if (satIdx >= 0) sel.value = String(satIdx); else sel.value = '';
   const fav = satIdx >= 0 && cfg.fav.indexOf(satKey(SATS[satIdx])) >= 0;
   $('btnStar').className = 'starbtn' + (fav ? ' on' : '');
   $('btnStar').textContent = fav ? '★' : '☆';
@@ -849,7 +868,8 @@ function boot() {
   if (cfg.lastTab !== 'region') Src.startGps();
   /* 现场诊断：把启动态写进 logcat（adb logcat -s SatFinder-JS 可见） */
   bridgeLog('boot native=' + Src.isNative + ' lastTab=' + cfg.lastTab + ' locSrc=' + loc.src +
-            ' sensor=' + cfg.sensor + ' diag=' + Src.diag());
+            ' sensor=' + cfg.sensor + ' lastSat=' + cfg.lastSat + '->satIdx=' + satIdx +
+            ' diag=' + Src.diag());
   setTimeout(function () {
     bridgeLog('boot+1.5s lat=' + loc.lat + ' lon=' + loc.lon + ' src=' + loc.src +
               ' chip=' + ($('gpsChip') ? $('gpsChip').textContent : '') + ' diag=' + Src.diag());

@@ -15,7 +15,7 @@ vc.on('error', (...a) => errors.push('console.error: ' + a.join(' ')));
 
 const html = fs.readFileSync(HTML, 'utf8');
 
-let gpsCb = null, gpsErr = null, stored = {};
+let gpsCb = null, gpsErr = null;
 const dom = new JSDOM(html, {
   runScripts: 'dangerously',
   pretendToBeVisual: true,
@@ -26,13 +26,8 @@ const dom = new JSDOM(html, {
       watchPosition: (ok, err) => { gpsCb = ok; gpsErr = err; ok({ coords: { latitude: 39.9042, longitude: 116.4074, altitude: 50, accuracy: 8 } }); return 1; },
       clearWatch: () => {}
     };
-    stored = {};
-    win.localStorage = {
-      getItem: (k) => (k in stored ? stored[k] : null),
-      setItem: (k, v) => { stored[k] = String(v); },
-      removeItem: (k) => { delete stored[k]; },
-      clear: () => { stored = {}; }
-    };
+    /* 注意：jsdom 的 window.localStorage 是只读访问器，赋值会被静默忽略，
+       所以不要注入 mock，直接用 jsdom 原生的（url 用 http:// 时可用，file:// 不可用）。 */
     win.navigator.vibrate = () => true;
     win.alert = (m) => errors.push('alert: ' + m);
     win.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 16);
@@ -49,6 +44,38 @@ function assert(cond, msg, extra) {
 }
 
 function flush(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+/* 造一个"新会话"：全新 JSDOM，但共用同一份 localStorage（模拟重新打开 App） */
+function createExtraDom(sharedStore) {
+  const vc2 = new VirtualConsole();
+  vc2.on('jsdomError', (e) => errors.push('jsdomError(page2): ' + (e.detail ? e.detail.stack : e.message)));
+  vc2.on('error', (...a) => errors.push('console.error(page2): ' + a.join(' ')));
+  return new JSDOM(html, {
+    runScripts: 'dangerously',
+    pretendToBeVisual: true,
+    url: 'http://localhost/index.html',
+    virtualConsole: vc2,
+    beforeParse(w) {
+      /* 把上一个会话的存储灌进新会话：jsdom 每个实例的 localStorage 互相独立 */
+      try { for (const k in sharedStore) w.localStorage.setItem(k, sharedStore[k]); } catch (e) {}
+      w.navigator.geolocation = { watchPosition: () => 1, clearWatch: () => {} };
+      w.navigator.vibrate = () => true;
+      w.alert = () => {};
+      w.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 16);
+      w.cancelAnimationFrame = (id) => clearTimeout(id);
+    }
+  });
+}
+
+/* 取某个 window 的全部 localStorage 内容 */
+function lsAll(w) {
+  const o = {};
+  try {
+    const ls = w.localStorage;
+    for (let i = 0; i < ls.length; i++) { const k = ls.key(i); o[k] = ls.getItem(k); }
+  } catch (e) {}
+  return o;
+}
 
 (async function run() {
   await flush(120);
@@ -208,6 +235,34 @@ function flush(ms) { return new Promise((r) => setTimeout(r, ms)); }
   await flush(20);
   assert($('resMeta').textContent.indexOf('-10.00') >= 0, '手动磁偏角生效', $('resMeta').textContent.match(/磁偏角[^（]*/)[0]);
   win.SatApp.onBack();
+
+  console.log('== 跨会话持久化（重开 App 应恢复上次选中的卫星）==');
+  /*
+   * 回归：cfg 曾在 store/load 定义之前初始化（TDZ），load() 抛错被 catch 吞掉，
+   * 于是每次启动都读回默认配置 —— 写入正常但读回永远是 null，
+   * 表现为「卫星记忆没实现、设置也全都不生效」，而单会话测试完全看不出来。
+   * 这里用同一份 localStorage 开第二个页面实例来复现「重新打开 App」。
+   */
+  const selv = $('satSel');
+  const pick = selv.options[5] ? selv.options[5].value : selv.options[1].value;
+  const pickText = selv.options[5] ? selv.options[5].textContent : selv.options[1].textContent;
+  selv.value = pick;
+  selv.dispatchEvent(new win.Event('change', { bubbles: true }));
+  await flush(60);
+  const remembered = (JSON.parse(lsAll(win)['satfinder.v1'] || '{}') || {}).lastSat;
+  assert(!!remembered, '选择后写入 lastSat', String(remembered));
+
+  const dom2 = createExtraDom(lsAll(win));
+  await new Promise((r) => setTimeout(r, 260));
+  const w2 = dom2.window;
+  const dbg2 = (w2.SatApp && w2.SatApp.debug) ? w2.SatApp.debug() : null;
+  assert(!!dbg2 && dbg2.satIdx >= 0, '重开 App 后恢复上次选中的卫星',
+    dbg2 ? ('satIdx=' + dbg2.satIdx + '，记忆=' + remembered) : '未拿到 SatApp');
+  const sel2 = w2.document.getElementById('satSel');
+  assert(sel2 && sel2.value !== '' && sel2.options[sel2.selectedIndex] &&
+    sel2.options[sel2.selectedIndex].textContent === pickText,
+    '下拉恢复到记忆的那颗卫星', sel2 && sel2.options[sel2.selectedIndex] ? sel2.options[sel2.selectedIndex].textContent : 'n/a');
+  w2.close();
 
   console.log('\n== JS 错误 ==');
   if (errors.length) { errors.forEach((e) => console.log('  ! ' + e)); process.exitCode = 1; }
