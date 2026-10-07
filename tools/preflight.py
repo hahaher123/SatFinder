@@ -34,8 +34,11 @@ def err(msg):
 
 
 def strip_comments(s):
-    s = re.sub(r'/\*.*?\*/', '', s, flags=re.S)
-    s = re.sub(r'//[^\n]*', '', s)
+    """把注释内容替换成等长空白（保留换行），保证报错行号不偏移。"""
+    def blank(m):
+        return re.sub(r'[^\n]', ' ', m.group(0))
+    s = re.sub(r'/\*.*?\*/', blank, s, flags=re.S)
+    s = re.sub(r'//[^\n]*', blank, s)
     return s
 
 
@@ -147,6 +150,27 @@ def check_kotlin(path=None):
                 ln = src[:cls_open + 1 + o + 1 + s].count('\n') + 1
                 err('第 %d 行：内部类 %s 中裸调用同名方法 %s()，会解析到自身造成无限递归 '
                     '（应写 this@MainActivity.%s()）' % (ln, name, fn, fn))
+
+    # --- 5. 字符串里裸写 $标识符 必须是本文件真实存在的变量 ---
+    # 踩过：日志里写 "lat=$latitude"（其实应该 ${location.latitude} -> Unresolved reference: latitude）
+    names = set()
+    names |= set(re.findall(r'\b(?:val|var)\s+(\w+)', src))
+    for pm in re.finditer(r'\bfun\s+(?:<[^>]*>\s*)?\w+\s*\(([^)]*)\)', src):
+        names |= set(re.findall(r'(\w+)\s*:', pm.group(1)))
+    names |= set(re.findall(r'\{\s*(\w+)\s*->', src))          # lambda 参数
+    names |= set(re.findall(r'\bfor\s*\(\s*(\w+)\s+in', src))
+    names |= set(re.findall(r'\bcatch\s*\(\s*(\w+)\s*:', src))
+    names |= {'it', 'this'}
+    attr_names = set(re.findall(r'\.\s*([A-Za-z_]\w*)', src))   # 文件里以 obj.xxx 出现过的属性名
+    for im in re.finditer(r'(?<!\\)\$([A-Za-z_]\w*)', src):
+        nm = im.group(1)
+        if nm in names:
+            continue
+        if nm not in attr_names:
+            continue        # 可能是 Activity/Context 的隐式属性（如 $packageName），不报以免误伤
+        ln = src[:im.start()].count('\n') + 1
+        err('第 %d 行字符串插值 $%s：%s 在文件里是某对象的属性，裸写会 Unresolved（应写 ${obj.%s}）'
+            % (ln, nm, nm, nm))
 
     # --- 3. R.<type>.<name> 资源引用 ---
     res_names = {}

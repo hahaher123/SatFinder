@@ -147,7 +147,7 @@ class MainActivity : AppCompatActivity() {
             val acc = if (location.hasAccuracy()) location.accuracy.toDouble() else -1.0
             val provider = location.provider ?: "unknown"
             firstFixAt = System.currentTimeMillis()
-            android.util.Log.d(TAG, "onFix: $provider lat=$latitude lon=$longitude acc=$acc")
+            android.util.Log.d(TAG, "onFix: $provider lat=${location.latitude} lon=${location.longitude} acc=$acc")
             /* cached=0：真实定位，拿到后可以停止监听省电 */
             runJs("window.SatNative.onFix(${location.latitude},${location.longitude},$alt,$acc,'$provider',0)")
             status("已定位 · ${provider}${if (acc > 0) " ±${acc.toInt()}m" else ""}", "ok")

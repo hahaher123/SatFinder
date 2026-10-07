@@ -34,6 +34,12 @@ jobs:
       - name: 生成 Gradle Wrapper
         run: gradle wrapper --gradle-version 8.9 --distribution-type bin
 
+      - name: 检查签名密钥指纹（各次构建必须一致，否则无法覆盖安装）
+        run: |
+          test -f satfinder-signing.p12 || { echo "缺少 satfinder-signing.p12"; exit 1; }
+          keytool -list -v -keystore satfinder-signing.p12 -storetype PKCS12 \
+            -storepass satfinder -alias satfinder | grep -E "SHA256:|Alias name" | head -3
+
       - name: 编译
         run: |
           set -o pipefail
@@ -72,5 +78,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: out/*.apk
+          body: |
+            安装：下载下方 APK 到手机点击安装（需允许「安装未知来源应用」）。
+
+            ⚠️ 若提示「应用签名冲突 / 无法安装」，说明手机上装的是早期用随机调试密钥
+            签名的版本，请先卸载旧版本再安装（本仓库自 v1.2 起使用固定签名，后续可直接覆盖升级）。
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

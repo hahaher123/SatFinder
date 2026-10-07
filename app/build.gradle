@@ -7,6 +7,22 @@ android {
     namespace 'com.kaka.satfinder'
     compileSdk 34
 
+    /*
+     * 固定签名密钥（仓库内的 satfinder-signing.p12，由 tools/gen_keystore.py 生成）。
+     * Android 覆盖安装要求新旧 APK 签名一致；若用 AGP 默认的临时 debug.keystore，
+     * CI 每次构建的签名都不同 -> 安装报 INSTALL_FAILED_UPDATE_INCOMPATIBLE（签名冲突）。
+     * 换密钥后手机上已装的旧版本必须先卸载。
+     */
+    signingConfigs {
+        fixed {
+            storeFile file("$rootDir/satfinder-signing.p12")
+            storeType 'PKCS12'
+            storePassword 'satfinder'
+            keyAlias 'satfinder'
+            keyPassword 'satfinder'
+        }
+    }
+
     defaultConfig {
         applicationId 'com.kaka.satfinder'
         minSdk 26
@@ -16,7 +32,15 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (file("$rootDir/satfinder-signing.p12").exists()) {
+                signingConfig signingConfigs.fixed
+            }
+        }
         release {
+            if (file("$rootDir/satfinder-signing.p12").exists()) {
+                signingConfig signingConfigs.fixed
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
