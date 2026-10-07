@@ -139,6 +139,7 @@ class MainActivity : AppCompatActivity() {
         ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
                 PackageManager.PERMISSION_GRANTED
 
+    @SuppressLint("MissingPermission")
     private fun startGps() {
         if (!hasLocPermission()) {
             ActivityCompat.requestPermissions(
@@ -163,7 +164,6 @@ class MainActivity : AppCompatActivity() {
         val minDist = 0f
         try {
             if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                @SuppressLint("MissingPermission")
                 locationManager.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER, minTime, minDist, locListener
                 )
@@ -172,7 +172,6 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {}
         try {
             if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                @SuppressLint("MissingPermission")
                 locationManager.requestLocationUpdates(
                     LocationManager.NETWORK_PROVIDER, minTime, minDist, locListener
                 )
