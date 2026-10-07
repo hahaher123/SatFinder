@@ -376,7 +376,7 @@ class MainActivity : AppCompatActivity() {
             mainHandler.post { Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show() }
         }
 
-        @JavascriptInterface fun version(): String = "1.0"
+        @JavascriptInterface fun version(): String = "1.1"
 
         /** 页面诊断日志 -> logcat（tag: SatFinder-JS） */
         @JavascriptInterface fun log(msg: String) {
@@ -400,19 +400,23 @@ class MainActivity : AppCompatActivity() {
         }
 
         /** 定位自检：权限 + 各 Provider 开关状态，用于现场排查 */
-        @JavascriptInterface fun locationDiagnostics(): String {
-            return try {
-                val fine = hasFine()
-                val coarse = hasCoarse()
-                val gpsOn = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)
-                val netOn = locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
-                "权限:${if (fine) "精确" else if (coarse) "粗略" else "未授予"}" +
-                    " GPS:${if (gpsOn) "开" else "关"}" +
-                    " 网络:${if (netOn) "开" else "关"}" +
-                    " 监听:${if (gpsRunning || netRunning) "已注册" else "未注册"}" +
-                    " SDK:${Build.VERSION.SDK_INT}"
-            } catch (e: Exception) { "诊断失败:${e.message}" }
-        }
+        @JavascriptInterface fun locationDiagnostics(): String = this@MainActivity.locationDiagnostics()
+    }
+
+    /** 定位自检文本（同时被 status() 与 JS 桥复用） */
+    private fun locationDiagnostics(): String {
+        return try {
+            val fine = hasFine()
+            val coarse = hasCoarse()
+            val gpsOn = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)
+            val netOn = locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+            "权限:${if (fine) "精确" else if (coarse) "粗略" else "未授予"}" +
+                " 系统定位:${if (gpsOn || netOn) "开" else "关"}" +
+                " GPS:${if (gpsOn) "开" else "关"}" +
+                " 网络:${if (netOn) "开" else "关"}" +
+                " 监听:${if (gpsRunning || netRunning) "已注册" else "未注册"}" +
+                " SDK:${Build.VERSION.SDK_INT}"
+        } catch (e: Exception) { "诊断失败:${e.message}" }
     }
 
     private fun buzz(ms: Long) {

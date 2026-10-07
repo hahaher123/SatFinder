@@ -17,6 +17,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: 离线预检（资源同步 / Kotlin 跨作用域引用 / 重复注解）
+        run: python3 tools/preflight.py
+
       - name: 安装 JDK 17
         uses: actions/setup-java@v4
         with:
