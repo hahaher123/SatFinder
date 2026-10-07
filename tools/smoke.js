@@ -120,6 +120,31 @@ function flush(ms) { return new Promise((r) => setTimeout(r, ms)); }
   assert($('rDist').value === '310115', '区县下拉回填', $('rDist').value + ' / ' + ($('rDist').selectedOptions[0] || {}).textContent);
   assert($('rCoord').textContent.indexOf('浦东') >= 0, '坐标行显示命中项', $('rCoord').textContent);
 
+  console.log('== 结果页图例与双指针 ==');
+  /* 默认 cfg.sensor=true，boot() 会自动开启实时方向；此时还没有传感器数据，
+   * 方位图只有蓝针，图例必须如实说明"等待数据"，而不是假装红针存在。 */
+  assert(win.SatApp.debug().liveOn === true, '启动即自动开启实时方向(cfg.sensor 默认)');
+  assert($('azLeg').textContent.indexOf('等待方向传感器数据') >= 0,
+    '无传感器数据时图例如实提示（对应"只有一个指针"）', $('azLeg').textContent);
+  assert($('vAz').querySelectorAll('[stroke="#1a6fd4"]').length >= 1, '蓝针=目标方位存在');
+  assert($('vAz').querySelectorAll('[stroke="#e34d4d"]').length === 0, '无数据时不画红针');
+  $('btnHdg').dispatchEvent(new win.Event('click'));
+  win.SatNative.onCompass(120, 25, 3);
+  await flush(80);
+  assert($('azLeg').textContent.indexOf('红针 = 手机当前朝向') >= 0, '开启后图例说明红针含义', $('azLeg').textContent);
+  assert($('elLeg').textContent.indexOf('红色虚线') >= 0, '仰角图例说明红色虚线', $('elLeg').textContent);
+  assert($('vAz').querySelectorAll('[stroke="#1a6fd4"]').length >= 1, '开启后蓝针仍在（目标方位）',
+    $('vAz').querySelectorAll('[stroke="#1a6fd4"]').length + ' 个');
+  assert($('vAz').querySelectorAll('[stroke="#e34d4d"]').length >= 1, '开启后出现红针（手机当前朝向）',
+    $('vAz').querySelectorAll('[stroke="#e34d4d"]').length + ' 个');
+  assert($('vEl').querySelectorAll('[stroke="#e34d4d"]').length >= 1, '仰角图出现红色虚线', $('liveEl').textContent);
+  assert($('liveAz').textContent.indexOf('°') > 0, '实时方位读数', $('liveAz').textContent);
+  assert($('liveEl').textContent.indexOf('°') > 0, '实时仰角读数', $('liveEl').textContent);
+  $('btnHdgStop').dispatchEvent(new win.Event('click'));
+  await flush(40);
+  assert($('azLeg').textContent.indexOf('开启实时方向') >= 0, '停止后图例恢复提示', $('azLeg').textContent);
+  assert($('vAz').querySelectorAll('[stroke="#e34d4d"]').length === 0, '停止后红针被移除');
+
   console.log('== 罗盘页 ==');
   $('btnAim').dispatchEvent(new win.Event('click'));
   await flush(30);

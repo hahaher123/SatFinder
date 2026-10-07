@@ -453,7 +453,7 @@ function drawSkView(svg, skew) {
 
 /* ---------------- 实时姿态：手机罗盘(方位角) + 加速度(俯仰角) ---------------- */
 /* 设备给出的方位角是相对磁北的；切到真北基准时补磁偏角 */
-const H = { on: false, az: null, elev: null, acc: 3, last: 0, timer: null, lastPaint: 0 };
+const H = { on: false, az: null, elev: null, acc: 3, last: 0, timer: null, lastPaint: 0, warnTimer: null, warned: false };
 function liveAzShown() {
   if (H.az === null) return null;
   return cfg.azMode === 'mag' ? H.az : norm360(H.az + currentDecl());
@@ -461,10 +461,21 @@ function liveAzShown() {
 function startHeading() {
   if (H.on) return;
   H.on = true;
+  H.warned = false;
   $('liveBox').classList.remove('off');
   Src.startCompass();
   $('liveHint').textContent = '已开启：三视图中红色指针 = 手机当前朝向与仰角。';
+  updateViewLegends();
   paintLive();
+  /* 3 秒内收不到方向数据就给现场提示（这是"只有蓝针没红针"最常见的原因） */
+  clearTimeout(H.warnTimer);
+  H.warnTimer = setTimeout(function () {
+    if (!H.on || H.az !== null) return;
+    H.warned = true;
+    $('liveHint').textContent = '已开启实时方向，但未收到方向传感器数据：请确认手机带电子罗盘，'
+      + '并把手机平放做「8」字校准；此时方位图只会有蓝色目标指针。';
+    updateViewLegends();
+  }, 3000);
 }
 function stopHeading() {
   if (!H.on) return;
@@ -472,6 +483,8 @@ function stopHeading() {
   $('liveBox').classList.add('off');
   Src.stopCompass();
   clearTimeout(H.timer); H.timer = null;
+  clearTimeout(H.warnTimer); H.warnTimer = null;
+  H.warned = false;
   H.az = null; H.elev = null;
   $('liveAz').textContent = '--'; $('liveEl').textContent = '--';
   $('liveHint').textContent = '已停止实时方向，点击「开启实时方向」恢复。';
@@ -486,6 +499,11 @@ function paintLive() {
   if (!H.on) return;
   const fresh = (Date.now() - H.last) < 1500 && H.az !== null;
   const shown = liveAzShown();
+  if (fresh && H.warned) {
+    H.warned = false;
+    $('liveHint').textContent = '已开启：三视图中红色指针 = 手机当前朝向与仰角。';
+  }
+  updateViewLegends();
   $('liveAzMode').textContent = cfg.azMode === 'mag' ? '磁北' : '真北';
   $('liveAz').textContent = fresh ? (shown.toFixed(1) + '°') : '--';
   $('liveEl').textContent = (fresh && H.elev !== null) ? (H.elev.toFixed(1) + '°') : '--';
@@ -507,9 +525,25 @@ function scheduleLive() {
 }
 
 let lastResult = null;
+/* 图例：明确告诉用户图上「几根指针、各自含义」，避免误判"只有一个指针"。
+ * 分三态——实时方向未开 / 已开但传感器还没数据 / 已开且数据到位。 */
+function updateViewLegends() {
+  const az = $('azLeg'), el = $('elLeg');
+  const live = H.on && (Date.now() - H.last) < 3000;
+  const hasAz = live && H.az !== null, hasEl = live && H.elev !== null;
+  if (az) az.textContent = !H.on
+    ? '蓝针 = 目标方位（点下方「开启实时方向」后显示红针）'
+    : (hasAz ? '蓝针 = 目标方位　红针 = 手机当前朝向'
+             : '蓝针 = 目标方位（等待方向传感器数据…）');
+  if (el) el.textContent = !H.on
+    ? '实线 = 目标仰角（开启实时方向后显示红色虚线）'
+    : (hasEl ? '实线 = 目标仰角　红色虚线 = 手机当前仰角'
+             : '实线 = 目标仰角（等待姿态传感器数据…）');
+}
 function renderViews(v) {
   const useMag = cfg.azMode === 'mag';
   lastResult = v;
+  updateViewLegends();
   if (!v) { ['vAz', 'vEl', 'vSk'].forEach(function (id) { clearSvg($(id)); }); return; }
   drawAzView($('vAz'), num(useMag ? v.azM : v.az), (H.on && H.az !== null ? num(liveAzShown()) : null));
   drawElView($('vEl'), num(v.elev), (H.on && H.elev !== null ? num(H.elev) : null));
@@ -823,6 +857,14 @@ window.SatApp = {
     if (!$('compass').classList.contains('hidden')) { closeCompass(); return true; }
     if (!$('settings').classList.contains('hidden')) { $('settings').classList.add('hidden'); return true; }
     return false;
+  },
+  /* 供自动化测试读取内部状态 */
+  debug: function () {
+    return {
+      liveOn: H.on, liveAz: H.az, liveElev: H.elev,
+      lastResult: lastResult, azMode: cfg.azMode,
+      lat: loc.lat, lon: loc.lon, satIdx: satIdx
+    };
   }
 };
 

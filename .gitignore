@@ -13,4 +13,5 @@ __pycache__/
 tmp/
 _ui.xml
 tools/_shot.html
-tools/_shot.png
+tools/_shot*.png
+_ci.out
