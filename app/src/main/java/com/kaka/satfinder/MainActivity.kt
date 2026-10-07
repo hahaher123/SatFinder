@@ -80,7 +80,7 @@ class MainActivity : AppCompatActivity() {
         s.textZoom = 100
         s.loadWithOverviewMode = false
         s.useWideViewPort = true
-        web.setBackgroundColor(getColor(R.color.bg))
+        web.setBackgroundColor(android.graphics.Color.parseColor("#F2F4F7"))
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean = true
         }
