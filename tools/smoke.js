@@ -179,15 +179,20 @@ function flush(ms) { return new Promise((r) => setTimeout(r, ms)); }
   assert(win.SatApp.onBack() === false, '无全屏页时返回 false（退出）');
 
   console.log('== 定位按钮状态同步 ==');
-  /* 回归：「停止」按钮曾点了完全没反应 —— 定位成功后原生已自动撤销监听，
-     此时再点会走进 if (running) 静默返回。现在按定位阶段同步可用状态并总有反馈。 */
+  /* 回归 1：「停止」按钮曾点了完全没反应（自动收工后静默返回）
+     回归 2：曾把非定位阶段的「停止」置灰，用户直接以为按钮坏了
+     => 正确做法：两个按钮始终可点，点击时立刻有反馈 */
   win.SatNative.onGpsStatus('正在搜索卫星…', 'searching', '自检:ok');
-  assert($('btnGpsStop').disabled === false, '搜索中：停止按钮可用');
-  assert($('btnGps').disabled === true, '搜索中：开始按钮置灰');
+  assert($('btnGpsStop').disabled === false, '搜索中：停止按钮可点');
+  assert($('btnGps').disabled === false, '搜索中：开始按钮可点');
   win.SatNative.onGpsStatus('已定位 · network ±30m', 'ok', '自检:ok');
-  assert($('btnGpsStop').disabled === true, '定位完成后：停止按钮置灰（避免点了没反应）');
-  assert($('btnGps').disabled === false, '定位完成后：开始按钮恢复可用');
+  assert($('btnGpsStop').disabled === false, '定位完成后：停止按钮依然可点（不允许置灰）');
+  assert(!$('btnGpsStop').style.opacity || $('btnGpsStop').style.opacity === '1', '停止按钮无置灰样式');
   assert($('gpsChip').textContent.indexOf('已定位') >= 0, 'chip 显示定位结果', $('gpsChip').textContent);
+  /* 点击瞬间要有反馈 */
+  $('btnGpsStop').dispatchEvent(new win.Event('click'));
+  await flush(20);
+  assert($('gpsChip').textContent.indexOf('停止') >= 0, '点停止后 chip 立刻有变化', $('gpsChip').textContent);
 
   console.log('== 设置 ==');
   $('btnSet').dispatchEvent(new win.Event('click'));

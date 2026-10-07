@@ -189,12 +189,10 @@ window.SatNative.onGpsStatus = function (st, code, diag) {
   gpsChip(st, code === 'ok' ? 'live' : (code === 'err' || code === 'denied' ? 'err' : 'idle'));
   if ($('gMeta')) $('gMeta').textContent = st;
   if ($('gDiag')) $('gDiag').textContent = diag ? ('自检：' + diag) : '';
-  /* 「停止」只在真正定位中才可用：否则用户点了没反应（已自动收工），会以为按钮坏了 */
-  const searching = (code === 'searching');
-  const b = $('btnGpsStop');
-  if (b) { b.disabled = !searching; b.style.opacity = searching ? '' : '.5'; }
-  const g = $('btnGps');
-  if (g) { g.disabled = searching; g.style.opacity = searching ? '.5' : ''; }
+  /*
+   * 两个按钮都保持可点。曾经把「停止」在非定位阶段置灰，结果用户直接以为按钮坏了
+   * （见 v1.3 反馈）。正确做法是让它一直可点、点了给明确反馈。
+   */
 };
 function onCompass(azDeg, elevDeg, accuracy) {
   cmp.az = azDeg; cmp.elevDev = elevDeg; cmp.acc = (typeof accuracy === 'number' ? accuracy : 3);
@@ -751,9 +749,8 @@ function bindUI() {
   $('btnHdgStop').onclick = function () { stopHeading(); };
   $('btnLocSet').onclick = function () { Src.openLocationSettings(); };
   $('btnPermSet').onclick = function () { Src.openAppSettings(); };
-  $('btnGpsStop').onclick = function () { Src.stopGps(); };
-  /* 初始态：还没开始定位，「停止」置灰（真正开始搜索时由 onGpsStatus 启用） */
-  $('btnGpsStop').disabled = true; $('btnGpsStop').style.opacity = '.5';
+  /* 点击瞬间先给反馈，不等原生回调（体感"按钮真的有反应"） */
+  $('btnGpsStop').onclick = function () { gpsChip('正在停止…', 'idle'); Src.stopGps(); };
   $('btnManual').onclick = function () {
     const la = parseFloat($('mLat').value), lo = parseFloat($('mLon').value);
     if (!isFinite(la) || !isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) { alert('请填写正确的纬度(-90~90)、经度(-180~180)'); return; }
