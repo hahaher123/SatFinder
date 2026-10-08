@@ -237,7 +237,6 @@ const WMM2025 = (function(){
 })();
 
 const SATS=[
- [61.1,"ABS-4","ABS-4 (MOBISAT)","ABS/韩国","C/Ku",0],
  [62.0,"Intelsat 39","INTELSAT 39","Intelsat","C/Ku",0],
  [62.6,"Inmarsat-5 F1","INMARSAT 5-F1","Inmarsat","Ka",0],
  [65.0,"Amos-4","AMOS-4","Spacecom/以","Ka",0],
@@ -257,7 +256,6 @@ const SATS=[
  [83.0,"GSAT-30","GSAT-30","ISRO/印","Ku",0],
  [83.0,"CMS-01/GSAT-24","CMS-01","ISRO/印","Ku",0],
  [85.2,"Intelsat 15","INTELSAT 15","Intelsat","Ku",0],
- [85.5,"中星10号","ZHONGXING-10","中国卫通","C/Ku",1],
  [86.5,"KazSat-2","KAZSAT-2","Kazcosmos/哈","Ku",0],
  [87.5,"中星12","ZHONGXING-12","中国卫通","C/Ku",1],
  [88.0,"ST-2","ST-2","SingTel/新","C/Ku",1],
@@ -265,7 +263,6 @@ const SATS=[
  [91.5,"Measat-3B","MEASAT-3B","Measat/马","Ku",0],
  [91.5,"Measat 3D","MEASAT 3D","Measat/马","Ku",0],
  [92.2,"中星9C（直播星）","CHINASAT 9C","中国卫通","Ku",1],
- [92.4,"中星9号（旧直播星）","ZHONGXING-9","中国卫通","Ku",1],
  [93.5,"GSAT-15","GSAT-15","ISRO/印","Ku",0],
  [95.0,"SES-12","SES-12","SES","Ku/Ka",0],
  [95.0,"SES-8","SES-8","SES","Ku",0],
@@ -289,7 +286,6 @@ const SATS=[
  [116.0,"韩星6A","KOREASAT 6A","KT SAT/韩","Ku",0],
  [116.2,"韩星116","KOREASAT 116","KT SAT/韩","Ku",0],
  [118.0,"Telkom 3S","TELKOM 3S","Telkom/印尼","Ku",0],
- [118.2,"中星4A","ZHONGXING-4A","中国卫通","Ka",1],
  [119.9,"亚洲6号","ASIASAT 6","亚洲卫星","C/Ku",1],
  [122.0,"亚洲9号","ASIASAT 9","亚洲卫星","Ku",1],
  [124.0,"JCSAT-13","JCSAT 13","JSAT/日","Ku",0],
@@ -303,7 +299,6 @@ const SATS=[
  [131.9,"Vinasat-2","VINASAT 2","VNPT/越","Ku",0],
  [132.0,"Vinasat-1","VINASAT 1","VNPT/越","Ku",0],
  [132.1,"JCSAT-12","JCSAT 12","JSAT/日","Ku",0],
- [132.1,"JCSAT-5A","JCSAT 5A","JSAT/日","Ku",0],
  [133.9,"亚太6C","APSTAR-6C","亚太卫星","C/Ku",1],
  [133.9,"亚太6D","APSTAR-6D","亚太卫星","Ku",1],
  [133.9,"亚太6E","APSTAR-6E","亚太卫星","Ku",1],
@@ -317,7 +312,6 @@ const SATS=[
  [146.0,"Nusantara Tiga","NUSANTARA TIGA","Telkom/印尼","Ka",0],
  [150.0,"JCSAT-18/Kacific1","JCSAT 18","Kacific/亚洲","Ku",0],
  [150.5,"BRIsat","BRISAT","Telkom/印尼","Ku",0],
- [152.0,"Optus D1","OPTUS D1","Optus/澳","Ku",0],
  [152.2,"Agila","AGILA","ABS/菲","C/Ku",0],
  [154.0,"JCSAT-2B","JCSAT 2B","JSAT/日","Ku",0],
  [156.0,"Optus 10","OPTUS 10","Optus/澳","Ku",0],
