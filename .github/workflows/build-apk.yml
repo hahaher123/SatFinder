@@ -63,8 +63,15 @@ jobs:
       - name: 重命名 APK
         run: |
           mkdir -p out
+          # tag 构建按 tag 版本号命名（v1.1 -> 1.1）；手动触发（无 tag）回退到短 SHA
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            VER="${GITHUB_REF_NAME#v}"
+          else
+            VER="$(git rev-parse --short HEAD)"
+          fi
+          echo "APK 版本标识 = $VER"
           for f in app/build/outputs/apk/debug/*.apk; do
-            n="SatFinder-$(git rev-parse --short HEAD)-debug.apk"
+            n="SatFinder-${VER}-debug.apk"
             cp "$f" "out/$n"
             echo "APK=$n" >> "$GITHUB_ENV"
           done
