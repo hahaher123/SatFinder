@@ -255,7 +255,7 @@ const SATS=[
  [79.8,"Express 80","EXPRESS 80","RSCC/俄","C/Ku",0],
  [81.3,"中星1E","ZHONGXING-1E","中国卫通","Ku",1],
  [83.0,"GSAT-30","GSAT-30","ISRO/印","Ku",0],
- [83.0,"CMS-01/GSAT-24","CMS-01","ISRO/印","Ku",0],
+ [83.0,"CMS-01/CMS-02","CMS-01/CMS-02","ISRO/印","Ku",0],
  [85.2,"Intelsat 15","INTELSAT 15","Intelsat","Ku",0],
  [86.5,"KazSat-2","KAZSAT-2","Kazcosmos/哈","Ku",0],
  [87.5,"中星12","ZHONGXING-12","中国卫通","C/Ku",1],
