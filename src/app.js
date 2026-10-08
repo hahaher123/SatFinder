@@ -781,7 +781,18 @@ function applySwitches() {
     if (v) startHeading(); else stopHeading();
   });
 }
+/* App 版本：安卓端由原生桥提供（与 build.gradle 的 versionName 一致）；网页版没有桥 */
+function appVersion() {
+  if (!Native) return '网页版';
+  try {
+    const v = String(Native.version() || '').trim();
+    if (v) return 'v' + v;
+  } catch (e) { bridgeLog('version() 调用失败: ' + e); }
+  return '未知';
+}
+
 function updateSettingInfo() {
+  if ($('setVer')) $('setVer').textContent = appVersion();
   if (loc.lat === null) { $('setDeclVal').textContent = '--'; $('setDeclInfo').textContent = '未获取位置'; return; }
   const dcl = cfg.declMode === 'manual' ? (parseFloat(cfg.manualDecl) || 0) : magDecl(loc.lat, loc.lon, (loc.alt || 0) / 1000, new Date());
   $('setDeclVal').textContent = (dcl >= 0 ? '+' : '') + dcl.toFixed(2) + '°';

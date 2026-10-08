@@ -228,6 +228,9 @@ function lsAll(w) {
   assert($('setDeclVal').textContent.indexOf('°') > 0, '磁偏角显示', $('setDeclVal').textContent);
   assert(($('setSatCnt').textContent || '').indexOf('颗') >= 0,
     '「数据结构」行已填充（原来没有任何代码写过它，永远是 --）', $('setSatCnt').textContent);
+  /* jsdom 里没有原生桥，应退化为「网页版」；安卓端为 v<versionName> */
+  assert(($('setVer').textContent || '').trim().length > 0 && ($('setVer').textContent || '') !== '--',
+    '「App 版本」行已填充（不在原生壳里时应显示「网页版」）', $('setVer').textContent);
   $('setDeclMode').value = 'manual';
   $('setDeclMode').dispatchEvent(new win.Event('change'));
   await flush(20);

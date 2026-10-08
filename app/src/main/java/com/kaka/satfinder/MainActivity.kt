@@ -33,6 +33,8 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import kotlin.concurrent.thread
 
 /**
@@ -58,13 +60,33 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
+        /*
+         * 【不要加 FLAG_LAYOUT_NO_LIMITS】
+         * 该标志会让窗口铺满整块屏幕（内容一直顶到状态栏下面），页面顶部的标题栏
+         * 会被状态栏盖住。去掉它，系统按主题里的 statusBarColor 自行给状态栏留出区域。
+         */
         web = WebView(this).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
             )
         }
         setContentView(web)
+        /*
+         * 状态栏避让（兜底）：targetSdk=34 时系统会帮我们避开状态栏，这里拿到的 inset 为 0；
+         * 将来若把 targetSdk 提到 35+（Android 15 起强制 edge-to-edge），系统栏会重新压到
+         * 内容上，这段监听会自动补出上下留白，不必再改代码。
+         */
+        ViewCompat.setOnApplyWindowInsetsListener(web) { v, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            if (v.paddingTop != bars.top || v.paddingBottom != bars.bottom ||
+                v.paddingLeft != bars.left || v.paddingRight != bars.right
+            ) {
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            }
+            insets
+        }
         setupWebView()
         locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
@@ -498,8 +520,8 @@ class MainActivity : AppCompatActivity() {
             mainHandler.post { Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show() }
         }
 
-        /** 需与 app/build.gradle 的 versionName 一致（tools/preflight.py 会校验） */
-        @JavascriptInterface fun version(): String = "1.6"
+        /** 需与 app/build.gradle 的 versionName 一致（tools/preflight.py 会校验）；设置页会读取显示 */
+        @JavascriptInterface fun version(): String = "1.0"
 
         /** 页面诊断日志 -> logcat（tag: SatFinder-JS） */
         @JavascriptInterface fun log(msg: String) {

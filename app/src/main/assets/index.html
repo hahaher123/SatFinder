@@ -435,6 +435,7 @@ details.fold summary{font-size:13px;color:var(--brand);cursor:pointer;outline:no
     <div class="set-group">
       <div class="set-item"><div class="lb"><b>磁偏角（当前位置）</b><s id="setDeclInfo">--</s></div><span id="setDeclVal" style="font-weight:600">--</span></div>
       <div class="set-item"><div class="lb"><b>数据结构</b><s>静止轨道卫星，按 satsig 数据核对</s></div><span id="setSatCnt" style="font-weight:600">--</span></div>
+      <div class="set-item"><div class="lb"><b>App 版本</b><s>当前安装的版本号</s></div><span id="setVer" style="font-weight:600">--</span></div>
     </div>
     <div class="btns" style="padding:0 12px"><button class="btn" id="btnReset">恢复默认设置</button></div>
     <div class="footer">方位角＝以正北为零度顺时针度量；仰角＝天线视线与水平面的夹角；极化角＝高频头相对本地铅垂面的旋转角。</div>
@@ -1565,7 +1566,18 @@ function applySwitches() {
     if (v) startHeading(); else stopHeading();
   });
 }
+/* App 版本：安卓端由原生桥提供（与 build.gradle 的 versionName 一致）；网页版没有桥 */
+function appVersion() {
+  if (!Native) return '网页版';
+  try {
+    const v = String(Native.version() || '').trim();
+    if (v) return 'v' + v;
+  } catch (e) { bridgeLog('version() 调用失败: ' + e); }
+  return '未知';
+}
+
 function updateSettingInfo() {
+  if ($('setVer')) $('setVer').textContent = appVersion();
   if (loc.lat === null) { $('setDeclVal').textContent = '--'; $('setDeclInfo').textContent = '未获取位置'; return; }
   const dcl = cfg.declMode === 'manual' ? (parseFloat(cfg.manualDecl) || 0) : magDecl(loc.lat, loc.lon, (loc.alt || 0) / 1000, new Date());
   $('setDeclVal').textContent = (dcl >= 0 ? '+' : '') + dcl.toFixed(2) + '°';
