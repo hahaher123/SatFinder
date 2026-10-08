@@ -3,7 +3,9 @@ name: Build APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master ]
+    # 只在打 tag 时构建并发 Release。
+    # 若同时监听 branches:[main]，每次 push main 都会产生一条运行记录 + 一次冗余编译，
+    # 而 tag 构建的代码与 main 完全相同 —— 属于纯浪费。需要单独验证 main 时手动触发即可。
     tags: [ 'v*' ]
 
 permissions:
