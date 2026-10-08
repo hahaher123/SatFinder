@@ -18,6 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0      # 生成发布说明要按 tag 取区间，需要完整历史
 
       - name: 离线预检（资源同步 / Kotlin 跨作用域引用 / 重复注解）
         run: python3 tools/preflight.py
@@ -75,16 +77,25 @@ jobs:
           path: out/*.apk
           retention-days: 30
 
+      - name: 生成本次发布说明（仅改动）
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          # 取「上一个 tag .. 本次 tag」区间内的提交，只列改动本身
+          PREV=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          if [ -n "$PREV" ]; then RANGE="$PREV..${GITHUB_REF_NAME}"; else RANGE="${GITHUB_REF_NAME}"; fi
+          echo "发布范围: $RANGE （上一个 tag: ${PREV:-无}）"
+          git log --no-merges --reverse --pretty=format:'- %s' "$RANGE" \
+            | grep -vE '^- (版本号|CI[:：])' > RELEASE_BODY.md || true
+          echo "----- 发布说明 -----"
+          cat RELEASE_BODY.md
+          echo
+
       - name: 打 Release（仅 tag）
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: out/*.apk
-          body: |
-            安装：下载下方 APK 到手机点击安装（需允许「安装未知来源应用」）。
-
-            ⚠️ 若提示「应用签名冲突 / 无法安装」，说明手机上装的是早期用随机调试密钥
-            签名的版本，请先卸载旧版本再安装（本仓库自 v1.2 起使用固定签名，后续可直接覆盖升级）。
+          body_path: RELEASE_BODY.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
