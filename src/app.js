@@ -12,7 +12,7 @@ const $ = function (id) { return document.getElementById(id); };
 const DEFAULT_CFG = {
   azMode: 'mag', declMode: 'wmm', manualDecl: 0, tol: 1,
   keep: true, sound: true, vib: true, smooth: 0.25, sensor: true,
-  lastTab: 'gps', lastSat: null, fav: [],
+  lastTab: 'gps', lastSat: null, fav: [], pol: 'v',
   region: { p: '', c: '', d: '' }
 };
 /*
@@ -388,11 +388,27 @@ function selectSat(i) {
   $('satSel').value = String(i);
   fillSatSelect(); renderResult();
 }
-document.querySelectorAll('.chips button').forEach(function (b) {
+document.querySelectorAll('.chips button[data-f]').forEach(function (b) {
   b.onclick = function () {
     satFilter = b.dataset.f;
-    document.querySelectorAll('.chips button').forEach(function (x) { x.classList.toggle('on', x.dataset.f === satFilter); });
+    document.querySelectorAll('.chips button[data-f]').forEach(function (x) { x.classList.toggle('on', x.dataset.f === satFilter); });
     fillSatSelect();
+  };
+});
+/* 接收极化：垂直/水平 —— 决定极化角的参考极化面（两者正交，相差 90°） */
+function curPol() { return cfg.pol === 'h' ? 'h' : 'v'; }
+function syncPolBtns() {
+  document.querySelectorAll('.chips.pol button[data-p]').forEach(function (x) {
+    x.classList.toggle('on', x.dataset.p === curPol());
+  });
+  if ($('skSub')) {
+    $('skSub').textContent = (curPol() === 'h' ? '水平极化' : '垂直极化') + ' · 极化面相对本地铅垂线（±90°）';
+  }
+}
+document.querySelectorAll('.chips.pol button[data-p]').forEach(function (b) {
+  b.onclick = function () {
+    cfg.pol = b.dataset.p; save();
+    syncPolBtns(); renderResult();
   };
 });
 $('sSearch').addEventListener('input', function (e) { satKw = e.target.value; fillSatSelect(); });
@@ -621,11 +637,13 @@ function renderResult() {
   $('aAzM').textContent = (useMag ? azM : v.az).toFixed(1) + '°';
   $('aAzT').textContent = useMag ? ('真北 ' + v.az.toFixed(1) + '°') : ('磁北 ' + azM.toFixed(1) + '°');
   $('aEl').textContent = v.elev.toFixed(1) + '°';
-  $('aSk').textContent = v.skew.toFixed(1) + '°';
-  renderViews({ elev: v.elev, az: v.az, azM: azM, skew: v.skew });
+  const pol = curPol(), pa = polAngle(v.skew, pol);
+  syncPolBtns();
+  $('aSk').textContent = pa.toFixed(1) + '°';
+  renderViews({ elev: v.elev, az: v.az, azM: azM, skew: pa });
   const d = new Date();
   $('resMeta').innerHTML =
-    '星地距离 <b>' + Math.round(v.dist).toLocaleString('en-US') + ' km</b>　极化角 ' + (v.skew >= 0 ? '+' : '') + v.skew.toFixed(1) + '°（面向天线，正值顺时针）<br>' +
+    '星地距离 <b>' + Math.round(v.dist).toLocaleString('en-US') + ' km</b>　极化角 ' + (pa >= 0 ? '+' : '') + pa.toFixed(1) + '°（' + (pol === 'h' ? '水平' : '垂直') + '极化，面向天线正值顺时针）<br>' +
     '磁偏角 <b>' + (dcl >= 0 ? '+' : '') + dcl.toFixed(2) + '°</b>（' + (cfg.declMode === 'manual' ? '手动' : 'WMM2025 模型，按当前日期 ' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())) + '）<br>' +
     '观测点 ' + fmtLat(loc.lat) + ' / ' + fmtLon(loc.lon) + '　' + (loc.src === 'region' ? loc.label : (loc.src === 'gps' ? '手机 GPS' : '手动坐标'));
   if (v.elev < 0) war.innerHTML = '<div class="warnbox">该卫星位于本地地平线以下（仰角 ' + v.elev.toFixed(1) + '°），当前位置无法接收。</div>';
@@ -636,6 +654,7 @@ function renderAll() {
   fillSatSelect(); renderResult(); updateSettingInfo();
   /* 设置页「数据结构」一行：原来没有任何代码写过它，永远停在 "--" */
   if ($('setSatCnt')) $('setSatCnt').textContent = SATS.length + ' 颗';
+  syncPolBtns();
 }
 
 /* ---------------- 罗盘页 ---------------- */
@@ -691,7 +710,7 @@ function openCompass() {
   const piece = $('compass');
   piece.classList.remove('hidden');
   $('cmpTitle').textContent = s[1] + '  ' + s[0].toFixed(1) + '°E';
-  $('cmpSub').textContent = '目标：方位 ' + (cfg.azMode === 'mag' ? toMagAz(v.az, dcl) : v.az).toFixed(1) + '°　仰角 ' + v.elev.toFixed(1) + '°　极化 ' + v.skew.toFixed(1) + '°';
+  $('cmpSub').textContent = '目标：方位 ' + (cfg.azMode === 'mag' ? toMagAz(v.az, dcl) : v.az).toFixed(1) + '°　仰角 ' + v.elev.toFixed(1) + '°　极化 ' + polAngle(v.skew, curPol()).toFixed(1) + '°';
   cmp.targetAz = num(cfg.azMode === 'mag' ? toMagAz(v.az, dcl) : v.az);
   cmp.targetElev = num(v.elev);
   cmp.on = true; cmp.locked = false; cmp.lockOnce = false; cmp.freeze = false;
@@ -955,7 +974,7 @@ window.SatApp = {
     return {
       liveOn: H.on, liveAz: H.az, liveElev: H.elev,
       lastResult: lastResult, azMode: cfg.azMode,
-      lat: loc.lat, lon: loc.lon, satIdx: satIdx
+      lat: loc.lat, lon: loc.lon, satIdx: satIdx, pol: curPol()
     };
   }
 };

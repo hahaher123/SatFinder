@@ -117,6 +117,45 @@ function lsAll(w) {
   $('btnStar').dispatchEvent(new win.Event('click'));
   await flush(20);
 
+  console.log('== 接收极化选择（垂直 / 水平）==');
+  const polBtn = (p) => doc.querySelector('.chips.pol button[data-p="' + p + '"]');
+  assert(!!polBtn('v') && !!polBtn('h'), '极化按钮存在（垂直 / 水平）',
+    [polBtn('v') && polBtn('v').textContent, polBtn('h') && polBtn('h').textContent].join(' / '));
+  assert(polBtn('v').className.indexOf('on') >= 0, '默认选中「垂直」');
+  const skV = parseFloat($('aSk').textContent);
+  assert(Math.abs(skV + 26.12) < 0.05, '垂直极化角＝LNB 旋转量', $('aSk').textContent);
+  polBtn('h').dispatchEvent(new win.Event('click'));
+  await flush(30);
+  const skH = parseFloat($('aSk').textContent);
+  assert(Math.abs(skH - 63.88) < 0.15, '水平极化角＝垂直 −90°（归一到 ±90°）', $('aSk').textContent);
+  assert(Math.abs(Math.abs(skV - skH) - 90) < 0.15, 'V/H 两个极化角相差 90°', skV + ' / ' + skH);
+  assert(Math.abs(skV) <= 90 && Math.abs(skH) <= 90, '极化角落在 ±90° 内', skV + ' / ' + skH);
+  assert(polBtn('h').className.indexOf('on') >= 0, '选中态切到「水平」');
+  assert($('skSub').textContent.indexOf('水平') >= 0, '极化角说明随极化更新', $('skSub').textContent);
+  assert($('resMeta').textContent.indexOf('水平极化') >= 0, '结果元信息标注当前极化');
+  const cfgPol = JSON.parse(win.localStorage.getItem('satfinder.v1') || 'null');
+  assert(cfgPol && cfgPol.pol === 'h', '极化选择已持久化', cfgPol && cfgPol.pol);
+  polBtn('v').dispatchEvent(new win.Event('click'));
+  await flush(30);
+  assert(Math.abs(parseFloat($('aSk').textContent) + 26.12) < 0.05, '切回垂直恢复原值', $('aSk').textContent);
+
+  /* polAngle() 单元：V 原值透传；H ＝ −90° 后归一到 ±90；越界输入退化 */
+  const pa = win.SATLIB.polAngle;
+  assert(typeof pa === 'function', 'SATLIB.polAngle 已导出');
+  assert(Math.abs(pa(-26.1159, 'v') + 26.1159) < 1e-9, 'V 极化角 = LNB 旋转量', String(pa(-26.1159, 'v')));
+  assert(Math.abs(pa(-26.1159, 'h') - 63.8841) < 1e-3, 'H = −26.12−90 归一到 +63.88', String(pa(-26.1159, 'h')));
+  assert(Math.abs(pa(26.03, 'h') + 63.97) < 1e-2, 'H = +26.03−90 归一到 −63.97', String(pa(26.03, 'h')));
+  assert(Math.abs(Math.abs(pa(0, 'h')) - 90) < 1e-9, 'H(0) = ±90（与 V 正交）', String(pa(0, 'h')));
+  assert(Number.isNaN(pa(NaN, 'v')), '非有限输入返回 NaN');
+  let inRange = true, gapOk = true;
+  for (let k = -89.9; k <= 89.9; k += 3.7) {
+    const av = pa(k, 'v'), ah = pa(k, 'h');
+    if (Math.abs(av) > 90 + 1e-9 || Math.abs(ah) > 90 + 1e-9) inRange = false;
+    if (Math.abs(Math.abs(av - ah) - 90) > 1e-9) gapOk = false;
+  }
+  assert(inRange, '扫掠 -89.9…89.9：极化角恒在 ±90° 内');
+  assert(gapOk, '扫掠：同一轨位的 V/H 极化角恒相差 90°');
+
   console.log('== 行政区联动 ==');
   $('rProv').value = '11';
   $('rProv').dispatchEvent(new win.Event('change'));

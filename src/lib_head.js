@@ -31,6 +31,23 @@ function look(lat, lon, slon) {
   return { elev, az, skew, dist };
 }
 
+/* -----------------------------------------------------------
+ * polAngle(skew, pol)
+ *   由 look() 给出的 LNB 旋转量换算「选定接收极化」的极化角。
+ *   线极化下 V/H 两种极化正交 ⇒ 电场矢量相对本地铅垂线的夹角相差 90°：
+ *       pol='v' 垂直极化 → skew
+ *       pol='h' 水平极化 → skew ± 90
+ *   结果规范化到 (-90, 90]，与「极化旋转角 ±90°」的惯例一致
+ *   （双极化高频头转 skew 即同时对准两路，此处给的是「该极化面相对铅垂线的朝向」）。
+ * ----------------------------------------------------------- */
+function polAngle(skew, pol) {
+  if (!isFinite(skew)) return NaN;
+  let a = (pol === 'h') ? skew - 90 : skew;
+  a = ((a % 180) + 180) % 180;     /* [0,180) */
+  if (a > 90) a -= 180;            /* (-90,90] */
+  return a;
+}
+
 /* --- 十进制年（WMM 需要），默认取设备当前时间 --- */
 function decYear(date) {
   const t = date || new Date();

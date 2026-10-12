@@ -45,6 +45,44 @@ def look_ref(lat, lon, slon):
     return elev, az, rng
 
 
+# ---------- 极化角独立参考：ECEF 矢量几何法（与 app 的闭式公式无关） ----------
+def _u(v):
+    n = math.sqrt(sum(c * c for c in v))
+    return tuple(c / n for c in v)
+
+
+def _cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _dot(a, b):
+    return sum(x * y for x, y in zip(a, b))
+
+
+def _norm_pm90(a):
+    a = ((a % 180) + 180) % 180
+    return a - 180 if a > 90 else a
+
+
+def pol_ref(lat, lon, slon):
+    """垂直 / 水平极化角（°，±90 内，与 app 同符号约定）。
+
+    站位置用与 app 相同的球模型（RE），好让比对只反映「公式 vs 几何」的差异。
+    卫星 V 极化方向取地轴 ẑ（赤道面法向）；E_V = ẑ 在波前平面的投影；
+    E_H = k × E_V。极化角 = 本地铅垂线（投影到波前平面）转到该电场矢量的角度。
+    """
+    la, lo = math.radians(lat), math.radians(lon)
+    st = (RE * math.cos(la) * math.cos(lo), RE * math.cos(la) * math.sin(lo), RE * math.sin(la))
+    sa = (RG * math.cos(math.radians(slon)), RG * math.sin(math.radians(slon)), 0.0)
+    k = _u(tuple(sa[i] - st[i] for i in range(3)))
+    up = _u(st)
+    perp = lambda v: (lambda d: _u(tuple(v[i] - d * k[i] for i in range(3))))(_dot(v, k))
+    ev, up_p = perp((0.0, 0.0, 1.0)), perp(up)
+    rot = math.degrees(math.atan2(_dot(_cross(up_p, ev), k), _dot(up_p, ev)))
+    th_v = _norm_pm90(-rot)           # app 约定：面向天线正值顺时针；并归一到 ±90
+    return th_v, _norm_pm90(th_v - 90)
+
+
 def main():
     html = io.open(os.path.join(DOCS, 'index.html'), encoding='utf-8').read()
     # 提取三个 script 块（最后一个是 SW 注册，跳过）
@@ -80,6 +118,7 @@ def main():
 globalThis.window = globalThis;
 const cases=%s;
 const out=cases.map(c=>{const v=look(c[0],c[1],c[2]);return [v.elev,v.az,v.skew,v.dist];});
+const pol=cases.map(c=>{const v=look(c[0],c[1],c[2]);return [polAngle(v.skew,'v'),polAngle(v.skew,'h')];});
 const decl=[[39.9042,116.4074,0.05,new Date()],[22.5431,114.0579,0,new Date()],[0,0,0,new Date()],[-45,170,0,new Date()]]
   .map(d=>magDecl(d[0],d[1],d[2],d[3]));
 const satcnt=SATS.length;
@@ -87,7 +126,7 @@ const provs=REGIONS.provinces().length;
 const cts=REGIONS.cities('44').map(c=>c.name);
 const dsts=REGIONS.districts('4403').length;
 const found=(REGIONS.search('海淀')||[]).map(r=>[r.name,r.lat,r.lon]);
-console.log(JSON.stringify({out:out,decl:decl,satcnt:satcnt,provs:provs,sampleCities:cts.slice(0,5),dsts:dsts,found:found}));
+console.log(JSON.stringify({out:out,pol:pol,decl:decl,satcnt:satcnt,provs:provs,sampleCities:cts.slice(0,5),dsts:dsts,found:found}));
 """ % json.dumps(cases)
     ap = os.path.join(BASE, 'tools', '_v_all.js')
     io.open(ap, 'w', encoding='utf-8').write('var window = globalThis;\n' + lib + '\n' + body)
@@ -111,6 +150,17 @@ console.log(JSON.stringify({out:out,decl:decl,satcnt:satcnt,provs:provs,sampleCi
         if daz > worst_az:
             worst_az = daz; wcase = c
         worst_d = max(worst_d, abs(rng - v[3]))
+    # 极化角：闭式公式 vs ECEF 矢量几何（含 V/H 相差 90° 的关系）
+    worst_pv = worst_ph = 0.0
+    wpcase = cases[0]
+    for idx, c in enumerate(cases):
+        pv, ph = pol_ref(*c)
+        jv, jh = data['pol'][idx]
+        dv = abs(jv - pv)
+        dh = abs(((jh - ph + 180) % 360) - 180)
+        if dv > worst_pv:
+            worst_pv, wpcase = dv, c
+        worst_ph = max(worst_ph, dh)
     print('卫星条目数: %d, 省级条目: %d' % (data['satcnt'], data['provs']))
     print('行政区抽查: 广东下辖市 -> %s; 深圳市(4403)下辖区县 %d 个; 搜索"海淀" -> %s'
           % (data['sampleCities'], data['dsts'], data['found']))
@@ -118,7 +168,11 @@ console.log(JSON.stringify({out:out,decl:decl,satcnt:satcnt,provs:provs,sampleCi
           % ', '.join('%.3f' % d for d in data['decl']))
     print('最差用例: lat=%.4f lon=%.4f slon=%.4f' % (wcase[0], wcase[1], wcase[2]))
     print('最大偏差 仰角=%.6f° 方位=%.6f° 距离=%.6fkm' % (worst_el, worst_az, worst_d))
-    ok = worst_el < 0.3 and worst_az < 0.3 and worst_d < 30 and data['satcnt'] > 80 and data['provs'] == 31
+    print('极化角最大偏差 垂直=%.4f° 水平=%.4f°（闭式公式 vs 矢量几何，容差 0.6°）'
+          '  最差极化用例 lat=%.2f lon=%.2f slon=%.2f' % (worst_pv, worst_ph, wpcase[0], wpcase[1], wpcase[2]))
+    ok = (worst_el < 0.3 and worst_az < 0.3 and worst_d < 30
+          and worst_pv < 0.6 and worst_ph < 0.6
+          and data['satcnt'] > 80 and data['provs'] == 31)
     print('RESULT:', 'PASS' if ok else 'FAIL(阈值外，请检查)')
 
     # 打印几个典型结果

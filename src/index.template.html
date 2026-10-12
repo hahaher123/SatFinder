@@ -85,6 +85,11 @@
       <button data-f="all">全部</button>
     </div>
     <div class="hint" id="satCnt">--</div>
+    <div class="chips pol">
+      <span class="chiplbl">接收极化</span>
+      <button data-p="v" class="on">垂直 (V)</button>
+      <button data-p="h">水平 (H)</button>
+    </div>
   </div>
 
   <!-- ========== 计算结果（三视图，参考寻星精灵布局） ========== -->
@@ -105,7 +110,7 @@
       <div class="view">
         <svg id="vSk" viewBox="0 0 220 170" aria-label="极化角顶视图"></svg>
         <div class="vrow"><span class="vcap">极化角</span><span class="vnum" id="aSk">--</span></div>
-        <div class="vsub">高频头相对铅垂的旋转量</div>
+        <div class="vsub" id="skSub">极化面相对本地铅垂线（±90°）</div>
       </div>
     </div>
     <div class="meta" id="resMeta">等待位置信息…</div>
@@ -219,7 +224,7 @@
       <div class="set-item"><div class="lb"><b>App 版本</b><s>当前安装的版本号</s></div><span id="setVer" style="font-weight:600">--</span></div>
     </div>
     <div class="btns" style="padding:0 12px"><button class="btn" id="btnReset">恢复默认设置</button></div>
-    <div class="footer">方位角＝以正北为零度顺时针度量；仰角＝天线视线与水平面的夹角；极化角＝高频头相对本地铅垂面的旋转角。</div>
+    <div class="footer">方位角＝以正北为零度顺时针度量；仰角＝天线视线与水平面的夹角；极化角＝所选接收极化下极化面相对本地铅垂线的夹角（±90°，垂直/水平相差 90°）。</div>
   </div>
 </div>
 

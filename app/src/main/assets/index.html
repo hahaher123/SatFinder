@@ -118,6 +118,8 @@ details.fold summary{font-size:13px;color:var(--brand);cursor:pointer;outline:no
   padding:5px 11px;font-size:12.5px;cursor:pointer;
 }
 .chips button.on{background:var(--brand);border-color:var(--brand);color:#fff}
+.chips .chiplbl{align-self:center;font-size:12.5px;color:var(--ink2);margin-right:2px}
+.chips.pol{margin-top:2px;padding-top:8px;border-top:1px dashed var(--line)}
 .list{max-height:290px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;-webkit-overflow-scrolling:touch}
 .sat-item{display:flex;align-items:center;gap:8px;padding:9px 10px;border-bottom:1px solid var(--line);cursor:pointer}
 .sat-item:last-child{border-bottom:0}
@@ -304,6 +306,11 @@ details.fold summary{font-size:13px;color:var(--brand);cursor:pointer;outline:no
       <button data-f="all">全部</button>
     </div>
     <div class="hint" id="satCnt">--</div>
+    <div class="chips pol">
+      <span class="chiplbl">接收极化</span>
+      <button data-p="v" class="on">垂直 (V)</button>
+      <button data-p="h">水平 (H)</button>
+    </div>
   </div>
 
   <!-- ========== 计算结果（三视图，参考寻星精灵布局） ========== -->
@@ -324,7 +331,7 @@ details.fold summary{font-size:13px;color:var(--brand);cursor:pointer;outline:no
       <div class="view">
         <svg id="vSk" viewBox="0 0 220 170" aria-label="极化角顶视图"></svg>
         <div class="vrow"><span class="vcap">极化角</span><span class="vnum" id="aSk">--</span></div>
-        <div class="vsub">高频头相对铅垂的旋转量</div>
+        <div class="vsub" id="skSub">极化面相对本地铅垂线（±90°）</div>
       </div>
     </div>
     <div class="meta" id="resMeta">等待位置信息…</div>
@@ -438,7 +445,7 @@ details.fold summary{font-size:13px;color:var(--brand);cursor:pointer;outline:no
       <div class="set-item"><div class="lb"><b>App 版本</b><s>当前安装的版本号</s></div><span id="setVer" style="font-weight:600">--</span></div>
     </div>
     <div class="btns" style="padding:0 12px"><button class="btn" id="btnReset">恢复默认设置</button></div>
-    <div class="footer">方位角＝以正北为零度顺时针度量；仰角＝天线视线与水平面的夹角；极化角＝高频头相对本地铅垂面的旋转角。</div>
+    <div class="footer">方位角＝以正北为零度顺时针度量；仰角＝天线视线与水平面的夹角；极化角＝所选接收极化下极化面相对本地铅垂线的夹角（±90°，垂直/水平相差 90°）。</div>
   </div>
 </div>
 
@@ -473,6 +480,23 @@ function look(lat, lon, slon) {
   const skew = Math.atan2(sd, Math.tan(phi)) * 180 / Math.PI;
   const dist = Math.sqrt(RE * RE + RG * RG - 2 * RE * RG * cp * cd);
   return { elev, az, skew, dist };
+}
+
+/* -----------------------------------------------------------
+ * polAngle(skew, pol)
+ *   由 look() 给出的 LNB 旋转量换算「选定接收极化」的极化角。
+ *   线极化下 V/H 两种极化正交 ⇒ 电场矢量相对本地铅垂线的夹角相差 90°：
+ *       pol='v' 垂直极化 → skew
+ *       pol='h' 水平极化 → skew ± 90
+ *   结果规范化到 (-90, 90]，与「极化旋转角 ±90°」的惯例一致
+ *   （双极化高频头转 skew 即同时对准两路，此处给的是「该极化面相对铅垂线的朝向」）。
+ * ----------------------------------------------------------- */
+function polAngle(skew, pol) {
+  if (!isFinite(skew)) return NaN;
+  let a = (pol === 'h') ? skew - 90 : skew;
+  a = ((a % 180) + 180) % 180;     /* [0,180) */
+  if (a > 90) a -= 180;            /* (-90,90] */
+  return a;
 }
 
 /* --- 十进制年（WMM 需要），默认取设备当前时间 --- */
@@ -772,7 +796,7 @@ window.REGIONS_DATA={p:"11,0,北京,116.40739,39.90418;12,0,天津,117.20151,39.
  * =========================================================== */
 if (typeof window !== 'undefined') {
   window.SATLIB = {
-    look: look, magDecl: magDecl, decYear: decYear, toMagAz: toMagAz,
+    look: look, polAngle: polAngle, magDecl: magDecl, decYear: decYear, toMagAz: toMagAz,
     REGIONS: REGIONS, SATS: SATS, WMM2025: WMM2025, RE: RE, RG: RG, K: K
   };
 }
@@ -791,7 +815,7 @@ const $ = function (id) { return document.getElementById(id); };
 const DEFAULT_CFG = {
   azMode: 'mag', declMode: 'wmm', manualDecl: 0, tol: 1,
   keep: true, sound: true, vib: true, smooth: 0.25, sensor: true,
-  lastTab: 'gps', lastSat: null, fav: [],
+  lastTab: 'gps', lastSat: null, fav: [], pol: 'v',
   region: { p: '', c: '', d: '' }
 };
 /*
@@ -1167,11 +1191,27 @@ function selectSat(i) {
   $('satSel').value = String(i);
   fillSatSelect(); renderResult();
 }
-document.querySelectorAll('.chips button').forEach(function (b) {
+document.querySelectorAll('.chips button[data-f]').forEach(function (b) {
   b.onclick = function () {
     satFilter = b.dataset.f;
-    document.querySelectorAll('.chips button').forEach(function (x) { x.classList.toggle('on', x.dataset.f === satFilter); });
+    document.querySelectorAll('.chips button[data-f]').forEach(function (x) { x.classList.toggle('on', x.dataset.f === satFilter); });
     fillSatSelect();
+  };
+});
+/* 接收极化：垂直/水平 —— 决定极化角的参考极化面（两者正交，相差 90°） */
+function curPol() { return cfg.pol === 'h' ? 'h' : 'v'; }
+function syncPolBtns() {
+  document.querySelectorAll('.chips.pol button[data-p]').forEach(function (x) {
+    x.classList.toggle('on', x.dataset.p === curPol());
+  });
+  if ($('skSub')) {
+    $('skSub').textContent = (curPol() === 'h' ? '水平极化' : '垂直极化') + ' · 极化面相对本地铅垂线（±90°）';
+  }
+}
+document.querySelectorAll('.chips.pol button[data-p]').forEach(function (b) {
+  b.onclick = function () {
+    cfg.pol = b.dataset.p; save();
+    syncPolBtns(); renderResult();
   };
 });
 $('sSearch').addEventListener('input', function (e) { satKw = e.target.value; fillSatSelect(); });
@@ -1400,11 +1440,13 @@ function renderResult() {
   $('aAzM').textContent = (useMag ? azM : v.az).toFixed(1) + '°';
   $('aAzT').textContent = useMag ? ('真北 ' + v.az.toFixed(1) + '°') : ('磁北 ' + azM.toFixed(1) + '°');
   $('aEl').textContent = v.elev.toFixed(1) + '°';
-  $('aSk').textContent = v.skew.toFixed(1) + '°';
-  renderViews({ elev: v.elev, az: v.az, azM: azM, skew: v.skew });
+  const pol = curPol(), pa = polAngle(v.skew, pol);
+  syncPolBtns();
+  $('aSk').textContent = pa.toFixed(1) + '°';
+  renderViews({ elev: v.elev, az: v.az, azM: azM, skew: pa });
   const d = new Date();
   $('resMeta').innerHTML =
-    '星地距离 <b>' + Math.round(v.dist).toLocaleString('en-US') + ' km</b>　极化角 ' + (v.skew >= 0 ? '+' : '') + v.skew.toFixed(1) + '°（面向天线，正值顺时针）<br>' +
+    '星地距离 <b>' + Math.round(v.dist).toLocaleString('en-US') + ' km</b>　极化角 ' + (pa >= 0 ? '+' : '') + pa.toFixed(1) + '°（' + (pol === 'h' ? '水平' : '垂直') + '极化，面向天线正值顺时针）<br>' +
     '磁偏角 <b>' + (dcl >= 0 ? '+' : '') + dcl.toFixed(2) + '°</b>（' + (cfg.declMode === 'manual' ? '手动' : 'WMM2025 模型，按当前日期 ' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())) + '）<br>' +
     '观测点 ' + fmtLat(loc.lat) + ' / ' + fmtLon(loc.lon) + '　' + (loc.src === 'region' ? loc.label : (loc.src === 'gps' ? '手机 GPS' : '手动坐标'));
   if (v.elev < 0) war.innerHTML = '<div class="warnbox">该卫星位于本地地平线以下（仰角 ' + v.elev.toFixed(1) + '°），当前位置无法接收。</div>';
@@ -1415,6 +1457,7 @@ function renderAll() {
   fillSatSelect(); renderResult(); updateSettingInfo();
   /* 设置页「数据结构」一行：原来没有任何代码写过它，永远停在 "--" */
   if ($('setSatCnt')) $('setSatCnt').textContent = SATS.length + ' 颗';
+  syncPolBtns();
 }
 
 /* ---------------- 罗盘页 ---------------- */
@@ -1470,7 +1513,7 @@ function openCompass() {
   const piece = $('compass');
   piece.classList.remove('hidden');
   $('cmpTitle').textContent = s[1] + '  ' + s[0].toFixed(1) + '°E';
-  $('cmpSub').textContent = '目标：方位 ' + (cfg.azMode === 'mag' ? toMagAz(v.az, dcl) : v.az).toFixed(1) + '°　仰角 ' + v.elev.toFixed(1) + '°　极化 ' + v.skew.toFixed(1) + '°';
+  $('cmpSub').textContent = '目标：方位 ' + (cfg.azMode === 'mag' ? toMagAz(v.az, dcl) : v.az).toFixed(1) + '°　仰角 ' + v.elev.toFixed(1) + '°　极化 ' + polAngle(v.skew, curPol()).toFixed(1) + '°';
   cmp.targetAz = num(cfg.azMode === 'mag' ? toMagAz(v.az, dcl) : v.az);
   cmp.targetElev = num(v.elev);
   cmp.on = true; cmp.locked = false; cmp.lockOnce = false; cmp.freeze = false;
@@ -1734,7 +1777,7 @@ window.SatApp = {
     return {
       liveOn: H.on, liveAz: H.az, liveElev: H.elev,
       lastResult: lastResult, azMode: cfg.azMode,
-      lat: loc.lat, lon: loc.lon, satIdx: satIdx
+      lat: loc.lat, lon: loc.lon, satIdx: satIdx, pol: curPol()
     };
   }
 };

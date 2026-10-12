@@ -108,6 +108,8 @@ details.fold summary{font-size:13px;color:var(--brand);cursor:pointer;outline:no
   padding:5px 11px;font-size:12.5px;cursor:pointer;
 }
 .chips button.on{background:var(--brand);border-color:var(--brand);color:#fff}
+.chips .chiplbl{align-self:center;font-size:12.5px;color:var(--ink2);margin-right:2px}
+.chips.pol{margin-top:2px;padding-top:8px;border-top:1px dashed var(--line)}
 .list{max-height:290px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;-webkit-overflow-scrolling:touch}
 .sat-item{display:flex;align-items:center;gap:8px;padding:9px 10px;border-bottom:1px solid var(--line);cursor:pointer}
 .sat-item:last-child{border-bottom:0}

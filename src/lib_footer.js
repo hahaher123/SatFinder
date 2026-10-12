@@ -4,7 +4,7 @@
  * =========================================================== */
 if (typeof window !== 'undefined') {
   window.SATLIB = {
-    look: look, magDecl: magDecl, decYear: decYear, toMagAz: toMagAz,
+    look: look, polAngle: polAngle, magDecl: magDecl, decYear: decYear, toMagAz: toMagAz,
     REGIONS: REGIONS, SATS: SATS, WMM2025: WMM2025, RE: RE, RG: RG, K: K
   };
 }
