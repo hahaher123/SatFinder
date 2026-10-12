@@ -87,12 +87,13 @@ jobs:
       - name: 生成本次发布说明（仅改动）
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          # 取「上一个 tag .. 本次 tag」区间内的提交，只列改动本身
+          # 取「上一个 tag .. 本次 tag」区间内的提交，只列面向用户的改动。
+          # 过滤：版本号 bump、CI 流程、发版/工具类（subject 以这些词开头的一律不进正文）。
           PREV=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)
           if [ -n "$PREV" ]; then RANGE="$PREV..${GITHUB_REF_NAME}"; else RANGE="${GITHUB_REF_NAME}"; fi
           echo "发布范围: $RANGE （上一个 tag: ${PREV:-无}）"
           git log --no-merges --reverse --pretty=format:'- %s' "$RANGE" \
-            | grep -vE '^- (版本号|CI[:：])' > RELEASE_BODY.md || true
+            | grep -vE '^- (版本号|CI[:：]|Release )' > RELEASE_BODY.md || true
           echo "----- 发布说明 -----"
           cat RELEASE_BODY.md
           echo
