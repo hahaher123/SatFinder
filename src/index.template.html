@@ -78,6 +78,10 @@
       <button class="starbtn" id="btnStar" title="收藏/取消收藏">☆</button>
     </div>
     <input type="search" id="sSearch" placeholder="按名称或轨位过滤下拉列表，如 中星9C / 92.2">
+    <div class="chips" style="margin-top:8px">
+      <button id="btnSatAdd">＋ 新增卫星</button>
+      <button id="btnSatEdit" disabled>✎ 编辑所选</button>
+    </div>
     <div class="chips">
       <button data-f="cn" class="on">覆盖中国</button>
       <button data-f="vis">本地可见</button>
@@ -170,6 +174,47 @@
     <button id="tglSound">提示音 开</button>
     <button id="tglVib">震动 开</button>
     <button id="btnLock">锁定读数</button>
+  </div>
+</div>
+
+<!-- ========== 卫星新增/编辑全屏 ========== -->
+<div class="fullscreen light hidden" id="satEdit">
+  <div class="fs-bar">
+    <button class="back" id="satEditBack">←</button>
+    <div class="ttl"><b id="satEditTtl">新增卫星</b><s id="satEditSub">手动输入轨位与名称，保存在本机</s></div>
+  </div>
+  <div style="flex:1;overflow-y:auto;padding-bottom:20px">
+    <div class="set-group">
+      <div class="set-item">
+        <div class="lb"><b>轨位 (°E)</b><s>东经为正，保留 1 位小数；西经可输负数</s></div>
+        <input type="number" id="satEdLon" step="0.1" inputmode="decimal" placeholder="134.0">
+      </div>
+      <div class="set-item">
+        <div class="lb"><b>中文名</b><s>必填，用于下拉显示</s></div>
+        <input type="text" id="satEdCn" placeholder="如 中星99号">
+      </div>
+      <div class="set-item">
+        <div class="lb"><b>英文名</b><s>选填，默认同中文名</s></div>
+        <input type="text" id="satEdEn" placeholder="ChinaSat-99">
+      </div>
+      <div class="set-item">
+        <div class="lb"><b>运营商</b><s>选填</s></div>
+        <input type="text" id="satEdOp" placeholder="自定义">
+      </div>
+      <div class="set-item">
+        <div class="lb"><b>波段</b><s>选填，如 C/Ku、Ku</s></div>
+        <input type="text" id="satEdBand" placeholder="Ku">
+      </div>
+      <div class="set-item">
+        <div class="lb"><b>默认列表显示</b><s>关闭后仅「全部」筛选下可见</s></div>
+        <div class="switch on" id="satEdCnFlag"><i></i></div>
+      </div>
+    </div>
+    <div class="chips" style="margin-top:14px">
+      <button id="btnSatSave" class="on">保存</button>
+      <button id="btnSatDel" class="hidden">删除该卫星</button>
+    </div>
+    <div class="hint" id="satEdMsg"></div>
   </div>
 </div>
 

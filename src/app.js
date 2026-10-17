@@ -13,6 +13,8 @@ const DEFAULT_CFG = {
   azMode: 'mag', declMode: 'wmm', manualDecl: 0, tol: 1,
   keep: true, sound: true, vib: true, smooth: 0.25, sensor: true,
   lastTab: 'gps', lastSat: null, fav: [], pol: 'v',
+  /* 自定义卫星与内置星改名（用户数据，「恢复默认设置」不清除） */
+  customSats: [], satOverrides: {},
   region: { p: '', c: '', d: '' }
 };
 /*
@@ -313,9 +315,20 @@ function useRegion() {
 
 /* ---------------- 卫星列表 ---------------- */
 function satKey(s) { return s[0] + '|' + s[1]; }
+/* ---- 有效卫星表 = 内置表（套用改名覆盖）+ 自定义卫星 ----
+ * ALL 的下标即 satIdx；内置星的「编辑」不改 lib_sats.js 原表，
+ * 而是把新值按原始键存进 cfg.satOverrides（应用升级后依然生效）。 */
+function allSats() {
+  return SATS.map(function (s) {
+    const o = cfg.satOverrides[satKey(s)];
+    return o ? o.slice() : s;
+  }).concat(cfg.customSats || []);
+}
+let ALL = [];
+function rebuildSats() { ALL = allSats(); if (satIdx >= ALL.length) satIdx = -1; }
 function visibleList() {
   const kw = satKw.trim().toLowerCase();
-  return SATS.map(function (s, i) { return { s: s, i: i }; }).filter(function (o) {
+  return ALL.map(function (s, i) { return { s: s, i: i }; }).filter(function (o) {
     const s = o.s;
     if (satFilter === 'cn' && !s[5]) return false;
     if (satFilter === 'fav' && cfg.fav.indexOf(satKey(s)) < 0) return false;
@@ -345,6 +358,7 @@ function fillSatSelect() {
     sel.innerHTML = '<option value="">（无匹配卫星）</option>';
     $('satCnt').textContent = '没有匹配的卫星';
     $('btnStar').className = 'starbtn'; $('btnStar').textContent = '☆';
+    $('btnSatEdit').disabled = true;
     return;
   }
   const frag = document.createDocumentFragment();
@@ -361,15 +375,16 @@ function fillSatSelect() {
   idxs.forEach(function (i) {
     const o = document.createElement('option');
     o.value = String(i);
-    o.textContent = satLabel(SATS[i]);
+    o.textContent = satLabel(ALL[i]);
     frag.appendChild(o);
   });
   sel.appendChild(frag);
   if (satIdx >= 0) sel.value = String(satIdx); else sel.value = '';
-  const fav = satIdx >= 0 && cfg.fav.indexOf(satKey(SATS[satIdx])) >= 0;
+  const fav = satIdx >= 0 && cfg.fav.indexOf(satKey(ALL[satIdx])) >= 0;
+  $('btnSatEdit').disabled = satIdx < 0;
   $('btnStar').className = 'starbtn' + (fav ? ' on' : '');
   $('btnStar').textContent = fav ? '★' : '☆';
-  $('satCnt').textContent = '下拉 ' + idxs.length + ' 颗 / 共 ' + SATS.length + ' 颗';
+  $('satCnt').textContent = '下拉 ' + idxs.length + ' 颗 / 共 ' + ALL.length + ' 颗';
 }
 function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
@@ -379,15 +394,124 @@ $('satSel').addEventListener('change', function () {
 });
 $('btnStar').addEventListener('click', function () {
   if (satIdx < 0) return;
-  const k = satKey(SATS[satIdx]), p = cfg.fav.indexOf(k);
+  const k = satKey(ALL[satIdx]), p = cfg.fav.indexOf(k);
   if (p >= 0) cfg.fav.splice(p, 1); else cfg.fav.push(k);
   save(); fillSatSelect(); Src.buzz(15);
 });
 function selectSat(i) {
-  satIdx = i; cfg.lastSat = satKey(SATS[i]); save();
+  satIdx = i; cfg.lastSat = satKey(ALL[i]); save();
   $('satSel').value = String(i);
   fillSatSelect(); renderResult();
 }
+
+/* ---------------- 卫星新增 / 编辑 ----------------
+ * 自定义卫星存 cfg.customSats；内置星的修改按原始键存 cfg.satOverrides
+ * （不动 lib_sats.js 原表，应用升级后依然生效）。
+ * 删除确认用「两段式」：WebView 的 WebChromeClient 未接管 JS 对话框，
+ * confirm() 会被静默拒绝（恒 false），不能依赖。 */
+let satEdIdx = -2;   // -2=关闭；-1=新增；>=0=编辑（ALL 下标）
+let satEdArmed = 0;  // 删除按钮的两段式确认时间戳
+
+function openSatEdit(idx) {
+  satEdIdx = idx;
+  const isAdd = idx < 0;
+  const s = isAdd ? null : ALL[idx];
+  $('satEditTtl').textContent = isAdd ? '新增卫星' : '编辑卫星';
+  $('satEditSub').textContent = isAdd ? '手动输入轨位与名称，保存在本机'
+                                      : (s[1] + ' · ' + s[0].toFixed(1) + '\u00B0E');
+  $('satEdLon').value = isAdd ? '' : s[0];
+  $('satEdCn').value = isAdd ? '' : s[1];
+  $('satEdEn').value = isAdd ? '' : s[2];
+  $('satEdOp').value = isAdd ? '' : s[3];
+  $('satEdBand').value = isAdd ? '' : s[4];
+  $('satEdCnFlag').className = 'switch' + ((isAdd ? 1 : s[5]) ? ' on' : '');
+  $('btnSatDel').classList.toggle('hidden', isAdd || idx < SATS.length);
+  $('btnSatDel').textContent = '删除该卫星';
+  satEdArmed = 0;
+  $('satEdMsg').textContent = '';
+  $('satEdit').classList.remove('hidden');
+  $('satEdLon').focus();
+}
+function closeSatEdit() { $('satEdit').classList.add('hidden'); satEdIdx = -2; }
+function satEdErr(t) { $('satEdMsg').textContent = t; }
+
+$('btnSatAdd').onclick = function () { openSatEdit(-1); };
+$('btnSatEdit').onclick = function () { if (satIdx >= 0) openSatEdit(satIdx); };
+$('satEditBack').onclick = closeSatEdit;
+$('satEdCnFlag').onclick = function () { this.classList.toggle('on'); };
+
+$('btnSatSave').onclick = function () {
+  if (satEdIdx === -2) return;
+  const lonRaw = parseFloat($('satEdLon').value);
+  if (!isFinite(lonRaw) || lonRaw < -180 || lonRaw > 360) { satEdErr('轨位无效：请输入 -180 ~ 360 之间的数值'); return; }
+  const lon = Math.round((lonRaw < 0 ? lonRaw + 360 : lonRaw) * 10) / 10;
+  const cn = $('satEdCn').value.trim();
+  if (!cn) { satEdErr('请填写中文名'); return; }
+  const en = $('satEdEn').value.trim() || cn;
+  const op = $('satEdOp').value.trim() || '自定义';
+  const band = $('satEdBand').value.trim() || 'Ku';
+  const cnFlag = $('satEdCnFlag').classList.contains('on') ? 1 : 0;
+  const entry = [lon, cn, en, op, band, cnFlag];
+  const key = satKey(entry);
+  const isAdd = satEdIdx < 0;
+  const isCustom = !isAdd && satEdIdx >= SATS.length;
+  const dup = ALL.some(function (s, i) { return satKey(s) === key && i !== satEdIdx; });
+  if (dup) { satEdErr('已存在同轨位同名的卫星（' + key + '）'); return; }
+
+  if (isAdd) {
+    cfg.customSats.push(entry);
+    rebuildSats();
+    satIdx = ALL.length - 1;
+  } else if (isCustom) {
+    cfg.customSats[satEdIdx - SATS.length] = entry;
+    rebuildSats();
+    satIdx = ALL.map(function (x) { return satKey(x); }).indexOf(key);
+  } else {
+    const orig = SATS[satEdIdx];
+    const same = orig[0] === lon && orig[1] === cn && orig[2] === en &&
+                 orig[3] === op && orig[4] === band && orig[5] === cnFlag;
+    if (same) delete cfg.satOverrides[satKey(orig)];
+    else cfg.satOverrides[satKey(orig)] = entry;
+    rebuildSats();
+    satIdx = ALL.map(function (x) { return satKey(x); }).indexOf(key);
+    if (satIdx < 0) satIdx = satEdIdx;
+  }
+  cfg.lastSat = key;
+  save();
+  fillSatSelect();
+  renderResult();
+  updateSettingInfo();
+  closeSatEdit();
+  if (Native && Native.toast) Native.toast('已保存：' + cn);
+};
+
+$('btnSatDel').onclick = function () {
+  if (satEdIdx < SATS.length) return;
+  const now = Date.now();
+  if (!satEdArmed || now - satEdArmed > 3000) {
+    satEdArmed = now;
+    $('btnSatDel').textContent = '再点一次确认删除';
+    setTimeout(function () {
+      if (Date.now() - satEdArmed >= 2900) {
+        satEdArmed = 0; $('btnSatDel').textContent = '删除该卫星';
+      }
+    }, 3000);
+    return;
+  }
+  const s = ALL[satEdIdx];
+  const k = satKey(s);
+  cfg.customSats.splice(satEdIdx - SATS.length, 1);
+  const fi = cfg.fav.indexOf(k);
+  if (fi >= 0) cfg.fav.splice(fi, 1);
+  if (cfg.lastSat === k) { cfg.lastSat = null; satIdx = -1; }
+  save();
+  rebuildSats();
+  fillSatSelect();
+  renderResult();
+  updateSettingInfo();
+  closeSatEdit();
+  if (Native && Native.toast) Native.toast('已删除：' + s[1]);
+};
 document.querySelectorAll('.chips button[data-f]').forEach(function (b) {
   b.onclick = function () {
     satFilter = b.dataset.f;
@@ -621,11 +745,11 @@ function renderResult() {
   const war = $('resWarn'); war.innerHTML = '';
   if (satIdx < 0) { $('resMeta').textContent = '请选择一颗卫星'; renderViews(null); return; }
   if (loc.lat === null) {
-    $('resTitle').innerHTML = esc(SATS[satIdx][1]) + '<small>' + esc(SATS[satIdx][2]) + ' · ' + SATS[satIdx][0].toFixed(1) + '°E · ' + esc(SATS[satIdx][4]) + '</small>';
+    $('resTitle').innerHTML = esc(ALL[satIdx][1]) + '<small>' + esc(ALL[satIdx][2]) + ' · ' + ALL[satIdx][0].toFixed(1) + '°E · ' + esc(ALL[satIdx][4]) + '</small>';
     $('aAzM').textContent = '--'; $('aEl').textContent = '--'; $('aSk').textContent = '--'; $('aAzT').textContent = '真北 --';
     $('resMeta').textContent = '等待位置信息…'; renderViews(null); return;
   }
-  const s = SATS[satIdx], v = look(num(loc.lat), num(loc.lon), num(s[0])), dcl = num(currentDecl());
+  const s = ALL[satIdx], v = look(num(loc.lat), num(loc.lon), num(s[0])), dcl = num(currentDecl());
   if (!isFinite(v.az) || !isFinite(v.elev)) {
     $('resMeta').textContent = '位置数据异常，无法计算（请重新定位或改用行政区选择）';
     renderViews(null); return;
@@ -653,7 +777,7 @@ function pad(n) { return n < 10 ? '0' + n : '' + n; }
 function renderAll() {
   fillSatSelect(); renderResult(); updateSettingInfo();
   /* 设置页「数据结构」一行：原来没有任何代码写过它，永远停在 "--" */
-  if ($('setSatCnt')) $('setSatCnt').textContent = SATS.length + ' 颗';
+  if ($('setSatCnt')) $('setSatCnt').textContent = ALL.length + ' 颗（含自定义 ' + (cfg.customSats || []).length + ' 颗）';
   syncPolBtns();
 }
 
@@ -706,7 +830,7 @@ function initDial() {
 }
 function openCompass() {
   if (satIdx < 0 || loc.lat === null) { alert('请先选择卫星并获取位置'); return; }
-  const s = SATS[satIdx], dcl = currentDecl(), v = look(loc.lat, loc.lon, s[0]);
+  const s = ALL[satIdx], dcl = currentDecl(), v = look(loc.lat, loc.lon, s[0]);
   const piece = $('compass');
   piece.classList.remove('hidden');
   $('cmpTitle').textContent = s[1] + '  ' + s[0].toFixed(1) + '°E';
@@ -866,7 +990,7 @@ function bindUI() {
     this.textContent = cfg.azMode === 'mag' ? '磁北' : '真北';
     $('setAzMode').value = cfg.azMode;
     renderResult();
-    const v = look(loc.lat, loc.lon, SATS[satIdx][0]), dcl = currentDecl();
+    const v = look(loc.lat, loc.lon, ALL[satIdx][0]), dcl = currentDecl();
     cmp.targetAz = cfg.azMode === 'mag' ? toMagAz(v.az, dcl) : v.az;
   };
   $('btnLock').onclick = function () {
@@ -891,14 +1015,17 @@ function bindUI() {
   $('setSmooth').onchange = function () { cfg.smooth = parseFloat(this.value); save(); };
   $('btnReset').onclick = function () {
     const fav = cfg.fav.slice();
-    const keepSat = satIdx >= 0 ? satKey(SATS[satIdx]) : null;
+    const keepSat = satIdx >= 0 ? satKey(ALL[satIdx]) : null;
+    /* 自定义卫星/改名覆盖是用户数据，不随「恢复默认设置」清除 */
+    const keepCustom = cfg.customSats, keepOvr = cfg.satOverrides;
     cfg = JSON.parse(JSON.stringify(DEFAULT_CFG));
-    cfg.fav = fav;
+    cfg.fav = fav; cfg.customSats = keepCustom; cfg.satOverrides = keepOvr;
     /*
      * 「恢复默认设置」不能把当前选中的卫星一起清掉：否则重置后重启，
      * 下拉又变回「请选择卫星」，看上去就像刚修好的「记忆功能又坏了」。
      */
     cfg.lastSat = keepSat;
+    rebuildSats();
     save();
     applyCfgUI(); applySwitches(); renderAll();
     showTab(cfg.lastTab);
@@ -926,9 +1053,10 @@ function boot() {
   applyCfgUI();
   applySwitches();
   fillProv();
-  /* 恢复上次选中的卫星 */
+  /* 组装有效卫星表（内置 + 自定义），再恢复上次选中的卫星 */
+  rebuildSats();
   if (cfg.lastSat) {
-    for (let i = 0; i < SATS.length; i++) { if (satKey(SATS[i]) === cfg.lastSat) { satIdx = i; break; } }
+    for (let i = 0; i < ALL.length; i++) { if (satKey(ALL[i]) === cfg.lastSat) { satIdx = i; break; } }
   }
   setLocUI();
   if (Src.isNative) $('nativeOnly').hidden = false;
@@ -966,6 +1094,7 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
 window.SatApp = {
   onBack: function () {
     if (!$('compass').classList.contains('hidden')) { closeCompass(); return true; }
+    if (!$('satEdit').classList.contains('hidden')) { closeSatEdit(); return true; }
     if (!$('settings').classList.contains('hidden')) { $('settings').classList.add('hidden'); return true; }
     return false;
   },
