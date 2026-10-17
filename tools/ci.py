@@ -5,7 +5,7 @@
 """
 import io, json, os, subprocess, sys, time
 
-GCM = r'C:\Users\admin\.workbuddy\binaries\PortableGit\versions\1.2.0\mingw64\bin\git-credential-manager.exe'
+GCM = 'git-credential-manager'   # 走 PATH（PortableGit 升级会换版本目录，勿硬编码）
 PROXY = 'http://127.0.0.1:7890'
 REPO = 'hahaher123/SatFinder'
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
