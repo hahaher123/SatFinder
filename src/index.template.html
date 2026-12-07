@@ -137,7 +137,10 @@
       <div class="hint" id="liveHint">开启后三视图中的红色指针即为手机当前朝向。</div>
     </div>
 
-    <div class="btns"><button class="btn primary big" id="btnAim">开始对星 · 罗盘</button></div>
+    <div class="btns">
+      <button class="btn primary big" id="btnAim">开始对星 · 罗盘</button>
+      <button class="btn big" id="btnAr" hidden>AR 实景对星</button>
+    </div>
   </div>
 
   <div class="footer">
@@ -145,6 +148,36 @@
     极化角为高频头（LNB）相对铅垂面的旋转量，正值为顺时针（面向天线看）。
   </div>
 </main>
+
+<!-- ========== AR 实景对星全屏（背景透明，透出原生相机预览） ========== -->
+<div class="fullscreen ar hidden" id="arView">
+  <div class="fs-bar">
+    <button class="back" id="arBack">←</button>
+    <div class="ttl"><b id="arTitle">--</b><s id="arSub">--</s></div>
+    <button class="back" id="arUnit">磁北</button>
+  </div>
+  <div class="ar-stage" id="arStage">
+    <svg id="arSvg" aria-label="AR 对星叠加层"></svg>
+    <div class="ar-crosshair" id="arCrosshair"><i>＋</i></div>
+  </div>
+  <div class="ar-guide">
+    <div class="ar-keys">
+      <div class="ar-row"><span class="arkey" id="arKeyU">▲</span></div>
+      <div class="ar-row">
+        <span class="arkey" id="arKeyL">◀</span>
+        <span class="arkey center" id="arCenter"><b id="arCenterTxt">--</b></span>
+        <span class="arkey" id="arKeyR">▶</span>
+      </div>
+      <div class="ar-row"><span class="arkey" id="arKeyD">▼</span></div>
+    </div>
+    <div class="ar-info">
+      <span id="arDeltaAz">Δ方位 --</span>
+      <span id="arDeltaEl">Δ仰角 --</span>
+      <span id="arCur">当前 --</span>
+    </div>
+    <div class="hint" id="arHint">正在启动相机…</div>
+  </div>
+</div>
 
 <!-- ========== 罗盘全屏 ========== -->
 <div class="fullscreen hidden" id="compass">

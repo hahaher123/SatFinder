@@ -317,6 +317,87 @@ function lsAll(w) {
   assert(win.SatApp.debug().liveOn === true && $('setSensor').className.indexOf('on') >= 0,
     '重置后「实时方向」开关与实际状态一致', $('setSensor').className);
 
+  console.log('== AR 实景对星（mock 原生桥）==');
+  /* AR 依赖原生桥（相机 + 透明 WebView），网页版无桥时按钮隐藏。
+     这里造一个带 SatBridge mock 的新页面实例走完整交互路径。 */
+  const arVc = new VirtualConsole();
+  arVc.on('jsdomError', (e) => errors.push('jsdomError(AR): ' + (e.detail ? e.detail.stack : e.message)));
+  arVc.on('error', (...a) => errors.push('console.error(AR): ' + a.join(' ')));
+  const arDom = new JSDOM(html, {
+    runScripts: 'dangerously', pretendToBeVisual: true,
+    url: 'http://localhost/index.html', virtualConsole: arVc,
+    beforeParse(w) {
+      w.navigator.geolocation = { watchPosition: (ok) => { ok({ coords: { latitude: 39.9042, longitude: 116.4074, altitude: 50, accuracy: 8 } }); return 1; }, clearWatch: () => {} };
+      w.navigator.vibrate = () => true;
+      w.alert = () => {};
+      w.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 16);
+      w.cancelAnimationFrame = (id) => clearTimeout(id);
+      w.SatBridge = {
+        _calls: [],
+        startAr() { this._calls.push('startAr'); },
+        stopAr() { this._calls.push('stopAr'); },
+        startCompass() { this._calls.push('startCompass'); },
+        stopCompass() { this._calls.push('stopCompass'); },
+        startGps() {}, stopGps() {},
+        keepScreenOn() {}, vibrate() {}, beep() {}, toast() {},
+        openLocationSettings() {}, openAppSettings() {},
+        locationDiagnostics() { return ''; },
+        version() { return '1.4'; },
+        log() {}
+      };
+    }
+  });
+  await flush(260);
+  const aw = arDom.window;
+  const $a = (id) => aw.document.getElementById(id);
+  assert(!$a('btnAr').hidden, '原生环境下 AR 按钮可见', !$a('btnAr').hidden ? '可见' : '仍隐藏');
+  /* 有原生桥时定位走原生侧，web 兜底不启用 —— 用回调直接喂一个真实位置 */
+  aw.SatNative.onFix(39.9042, 116.4074, 50, 8, 'gps', 0);
+  await flush(30);
+  /* 选卫星：直接从下拉里挑（跳过按名字找，选哪个都能测） */
+  const asel = $a('satSel');
+  const aopt = Array.from(asel.options).find((o) => o.value !== '');
+  asel.value = aopt.value;
+  asel.dispatchEvent(new aw.Event('change'));
+  await flush(30);
+  $a('btnAr').dispatchEvent(new aw.Event('click'));
+  await flush(60);
+  const dbgA = aw.SatApp.debug();
+  assert(dbgA.arOn === true, '点 AR 按钮：AR 层打开', dbgA.arOn);
+  assert($a('arView').classList.contains('hidden') === false, 'AR 全屏层显示');
+  assert($a('arSub').textContent.indexOf('方位') >= 0, '标题副行含目标角度', $a('arSub').textContent);
+  assert(aw.SatBridge._calls.indexOf('startAr') >= 0, '调用了原生 startAr', aw.SatBridge._calls.join(','));
+  assert(aw.SatBridge._calls.indexOf('startCompass') >= 0, 'AR 打开时启动了罗盘监听');
+  /* 相机就绪回调（提示语随后会被 arPaint 的状态分支接管，这里断言 FOV 生效） */
+  aw.SatNative.onArReady(62, 45);
+  await flush(30);
+  const fovDbg = aw.SatApp.debug();
+  assert(fovDbg.arFovReady === true && fovDbg.arFovX === 62 && fovDbg.arFovY === 45,
+    'onArReady 视场角生效', fovDbg.arFovX + '×' + fovDbg.arFovY);
+  /* 喂姿态：正对目标 -> 中心键变绿 */
+  const tgtAzM = dbgA.lastResult.azM, tgtEl = dbgA.lastResult.elev;
+  aw.SatNative.onCompass(tgtAzM, tgtEl, 3);
+  await flush(180);
+  assert($a('arCenterTxt').textContent === '已对准', '正对目标：中心键显示已对准', $a('arCenterTxt').textContent);
+  assert($a('arCenter').className.indexOf('ok') >= 0, '中心键变绿');
+  assert($a('arKeyL').className.indexOf('on') < 0 && $a('arKeyR').className.indexOf('on') < 0,
+    '已对准时左右方向键不亮');
+  /* 偏右 10°：目标在左 -> 左键亮 */
+  aw.SatNative.onCompass((tgtAzM + 10 + 360) % 360, tgtEl, 3);
+  await flush(180);
+  assert($a('arCenterTxt').textContent.indexOf('已对准') < 0, '偏 10° 后退出对准态', $a('arCenterTxt').textContent);
+  assert($a('arKeyL').className.indexOf('on') >= 0, '目标在左：左键亮起');
+  assert($a('arDeltaAz').textContent.indexOf('左') >= 0, '数值行提示向左', $a('arDeltaAz').textContent);
+  assert($a('arSvg').querySelector('line') !== null, '叠加层画出了卫星标记');
+  /* 数据断流：回退到等待提示且键全灭 */
+  /* 返回键先关 AR */
+  assert(aw.SatApp.onBack() === true, '返回键先关 AR');
+  await flush(30);
+  assert(dbgA.arOn === false || aw.SatApp.debug().arOn === false, 'AR 已关闭');
+  assert($a('arView').classList.contains('hidden'), 'AR 层隐藏');
+  assert(aw.SatBridge._calls.indexOf('stopAr') >= 0, '关闭时调用了原生 stopAr', aw.SatBridge._calls.join(','));
+  arDom.window.close();
+
   console.log('== 跨会话持久化（重开 App 应恢复上次选中的卫星）==');
   /*
    * 回归：cfg 曾在 store/load 定义之前初始化（TDZ），load() 抛错被 catch 吞掉，

@@ -12,16 +12,27 @@ import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureRequest
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.util.Size
 import android.view.KeyEvent
+import android.view.TextureView
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.GeolocationPermissions
@@ -30,6 +41,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -47,6 +59,7 @@ import kotlin.concurrent.thread
 class MainActivity : AppCompatActivity() {
 
     private lateinit var web: WebView
+    private lateinit var camView: TextureView
     private lateinit var locationManager: LocationManager
     private lateinit var sensorManager: SensorManager
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -64,13 +77,30 @@ class MainActivity : AppCompatActivity() {
          * 【不要加 FLAG_LAYOUT_NO_LIMITS】
          * 该标志会让窗口铺满整块屏幕（内容一直顶到状态栏下面），页面顶部的标题栏
          * 会被状态栏盖住。去掉它，系统按主题里的 statusBarColor 自行给状态栏留出区域。
+         *
+         * AR 对星需要相机画面垫在 WebView 下面：根布局用 FrameLayout，
+         * 底层 TextureView（相机预览，平时 GONE），上层 WebView（背景透明）。
+         * 页面正常视图的底色由 HTML body 提供（app.css 的 body background），
+         * WebView 自身透明不破坏普通页面观感。
          */
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(android.graphics.Color.parseColor("#F2F4F7"))
+        }
+        camView = TextureView(this).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            visibility = View.GONE
+        }
+        camView.surfaceTextureListener = camTextureListener
+        root.addView(camView)
         web = WebView(this).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
             )
         }
-        setContentView(web)
+        root.addView(web)
+        setContentView(root)
         /*
          * 状态栏避让（兜底）：targetSdk=34 时系统会帮我们避开状态栏，这里拿到的 inset 为 0；
          * 将来若把 targetSdk 提到 35+（Android 15 起强制 edge-to-edge），系统栏会重新压到
@@ -121,7 +151,8 @@ class MainActivity : AppCompatActivity() {
         s.useWideViewPort = true
         /* 兜底通道：万一 JS 桥不可用，页面里的 navigator.geolocation 还能用 */
         s.setGeolocationEnabled(true)
-        web.setBackgroundColor(android.graphics.Color.parseColor("#F2F4F7"))
+        /* WebView 必须透明，AR 模式下才透出底层相机预览；普通页面底色由 body 提供 */
+        web.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         web.webChromeClient = object : WebChromeClient() {
             /* 参数必须用非空类型：SDK 里这两个参数带 @NonNull 注解 */
             override fun onGeolocationPermissionsShowPrompt(
@@ -139,11 +170,18 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         stopCompass()
+        /* AR 相机不能挂在后台：切走就释放，并通知页面收掉 AR 界面 */
+        if (arOn) {
+            stopArInternal()
+            runJs("window.SatNative.onArClosed && window.SatNative.onArClosed()")
+        }
     }
 
     override fun onDestroy() {
         stopGps(quiet = true)
         stopCompass()
+        closeCamera()
+        quitCamThread()
         /* 释放 WebView：不 destroy 会泄漏整个 WebView 及其渲染进程 */
         try {
             if (::web.isInitialized) {
@@ -483,6 +521,208 @@ class MainActivity : AppCompatActivity() {
         runJs("window.SatNative.onCompass($az,$elev,$magAccuracy)")
     }
 
+    // ===================== AR 相机 =====================
+    /*
+     * 只做预览，不拍照片不录像。相机逻辑全部走 camera2（不引 CameraX 依赖）：
+     *  - camView（TextureView）在 WebView 下面，AR 模式时设为 VISIBLE；
+     *  - 竖屏持机，预览流是横向的，用矩阵旋转 90° + 等比放大铺满；
+     *  - 把「显示视场角」(fovX/fovY，按竖屏显示口径) 报给页面，JS 用它把
+     *    方位/仰角偏差换算成屏幕坐标画卫星标记。
+     */
+    private var arOn = false
+    private var camDevice: CameraDevice? = null
+    private var camSession: CameraCaptureSession? = null
+    private var camThread: HandlerThread? = null
+    private var camHandler: Handler? = null
+    private var previewSize: Size? = null
+    private var pendingFov: Pair<Double, Double>? = null
+
+    private fun ensureCamThread() {
+        if (camThread == null) {
+            camThread = HandlerThread("SatFinder-Camera").also { it.start() }
+            camHandler = Handler(camThread!!.looper)
+        }
+    }
+
+    private fun quitCamThread() {
+        try { camThread?.quitSafely() } catch (_: Exception) {}
+        camThread = null
+        camHandler = null
+    }
+
+    private fun startArInternal() {
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.CAMERA) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), REQ_CAM)
+            runJs("window.SatNative.onArError && window.SatNative.onArError('perm')")
+            return
+        }
+        arOn = true
+        camView.visibility = View.VISIBLE
+        ensureCamThread()
+        if (camView.isAvailable) {
+            camHandler?.post { openCameraAndPreview() }
+        }
+        /* SurfaceTexture 还没就绪时，listener 在 available 回调里接着开 */
+    }
+
+    private fun stopArInternal() {
+        arOn = false
+        camView.visibility = View.GONE
+        closeCamera()
+    }
+
+    private fun closeCamera() {
+        try { camSession?.close() } catch (_: Exception) {}
+        try { camDevice?.close() } catch (_: Exception) {}
+        camSession = null
+        camDevice = null
+    }
+
+    /** TextureView 尺寸变化 / 预览尺寸确定后重算旋转矩阵（竖屏铺满，居中裁切） */
+    private fun configureTransform() {
+        if (camView.width == 0 || camView.height == 0) return
+        val size = previewSize ?: return
+        val vw = camView.width.toFloat()
+        val vh = camView.height.toFloat()
+        val pw = size.width.toFloat()
+        val ph = size.height.toFloat()
+        val m = Matrix()
+        /* 预览流横向 (pw>ph)，旋转 90° 后屏幕占位变成 (ph, pw)，取 max 等比放大铺满 */
+        val s = max(vw / ph, vh / pw)
+        m.postRotate(90f, vw / 2f, vh / 2f)
+        m.postScale(s, s, vw / 2f, vh / 2f)
+        camView.setTransform(m)
+    }
+
+    /** 选一个后置摄像头，返回 camId / 预览尺寸 / 竖屏显示视场角(fovX, fovY) */
+    private fun chooseCamera(viewW: Int, viewH: Int): Triple<String, Size, Pair<Double, Double>>? {
+        val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val viewAspect = if (viewW > 0) viewH.toDouble() / viewW else 2.0
+        var bestId: String? = null
+        var bestSize: Size? = null
+        var bestScore = Double.MAX_VALUE
+        for (id in cm.cameraIdList) {
+            val ch = try { cm.getCameraCharacteristics(id) } catch (_: Exception) { continue }
+            if (ch.get(CameraCharacteristics.LENS_FACING) != CameraCharacteristics.LENS_FACING_BACK) continue
+            val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: continue
+            val sizes = map.getOutputSizes(SurfaceTexture::class.java) ?: continue
+            for (sz in sizes) {
+                /* 预览流宽>高；竖屏显示时屏幕宽高比 ≈ sz.height/sz.width */
+                val aspect = sz.height.toDouble() / sz.width
+                val area = sz.width.toDouble() * sz.height
+                if (area > 1920.0 * 1200.0) continue      // 不取超过 1080p 级别的流，省电省带宽
+                val score = Math.abs(aspect - viewAspect) * 10000 + Math.abs(area - 1920.0 * 1080.0) / 10000.0
+                if (score < bestScore) { bestScore = score; bestId = id; bestSize = sz }
+            }
+            if (bestId != null && bestSize != null) {
+                val arr = ch.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+                val focals = ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+                if (arr != null && focals != null && focals.isNotEmpty()) {
+                    val f = focals[0]
+                    /* 预览流只取传感器的居中裁切区：按流宽高比推裁切尺寸，视场角按裁切算更准 */
+                    val sensorAspect = arr.width().toDouble() / arr.height()
+                    val streamAspect = bestSize.width.toDouble() / bestSize.height
+                    val cropW: Double
+                    val cropH: Double
+                    if (streamAspect > sensorAspect) {
+                        cropH = arr.height().toDouble()
+                        cropW = cropH * streamAspect
+                    } else {
+                        cropW = arr.width().toDouble()
+                        cropH = cropW / streamAspect
+                    }
+                    val hFovSensor = 2 * Math.atan(cropW / 2 / f)
+                    val vFovSensor = 2 * Math.atan(cropH / 2 / f)
+                    /* 竖屏显示：屏幕水平方向对应传感器纵轴，垂直方向对应传感器横轴 */
+                    return Triple(bestId, bestSize, Pair(Math.toDegrees(vFovSensor), Math.toDegrees(hFovSensor)))
+                }
+            }
+        }
+        return null
+    }
+
+    private val camStateCallback = object : CameraDevice.StateCallback() {
+        override fun onOpened(device: CameraDevice) {
+            camDevice = device
+            createSession()
+        }
+        override fun onDisconnected(device: CameraDevice) {
+            try { device.close() } catch (_: Exception) {}
+            if (camDevice === device) camDevice = null
+        }
+        override fun onError(device: CameraDevice, error: Int) {
+            try { device.close() } catch (_: Exception) {}
+            if (camDevice === device) camDevice = null
+            if (arOn) {
+                runJs("window.SatNative.onArError && window.SatNative.onArError('device')")
+            }
+        }
+    }
+
+    private fun createSession() {
+        val device = camDevice ?: return
+        val st: SurfaceTexture = camView.surfaceTexture ?: return
+        val size = previewSize ?: return
+        st.setDefaultBufferSize(size.width, size.height)
+        try {
+            device.createCaptureSession(listOf(android.view.Surface(st)),
+                object : CameraCaptureSession.StateCallback() {
+                    override fun onConfigured(session: CameraCaptureSession) {
+                        if (camDevice !== device) { try { session.close() } catch (_: Exception) {}; return }
+                        camSession = session
+                        val req = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
+                        req.addTarget(android.view.Surface(st))
+                        req.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+                        try {
+                            session.setRepeatingRequest(req.build(), null, camHandler)
+                            val fov = pendingFov ?: Pair(62.0, 45.0)
+                            runJs("window.SatNative.onArReady && window.SatNative.onArReady(${fov.first},${fov.second})")
+                        } catch (e: Exception) {
+                            runJs("window.SatNative.onArError && window.SatNative.onArError('session')")
+                        }
+                    }
+                    override fun onConfigureFailed(session: CameraCaptureSession) {
+                        runJs("window.SatNative.onArError && window.SatNative.onArError('session')")
+                    }
+                }, camHandler)
+        } catch (_: Exception) {
+            runJs("window.SatNative.onArError && window.SatNative.onArError('session')")
+        }
+    }
+
+    private fun openCameraAndPreview() {
+        val vw = camView.width
+        val vh = camView.height
+        val picked = chooseCamera(vw, vh)
+        if (picked == null) {
+            runJs("window.SatNative.onArError && window.SatNative.onArError('nocamera')")
+            return
+        }
+        previewSize = picked.second
+        pendingFov = picked.third
+        ensureCamThread()
+        mainHandler.post { configureTransform() }
+        try {
+            val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            cm.openCamera(picked.first, camStateCallback, camHandler)
+        } catch (_: Exception) {
+            runJs("window.SatNative.onArError && window.SatNative.onArError('device')")
+        }
+    }
+
+    private val camTextureListener = object : TextureView.SurfaceTextureListener {
+        override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+            if (arOn) camHandler?.post { openCameraAndPreview() }
+        }
+        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
+            mainHandler.post { configureTransform() }
+        }
+        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean = true
+        override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+    }
+
     // ===================== JS Bridge =====================
     private inner class JsBridge {
         /*
@@ -497,6 +737,8 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface fun stopGps() { mainHandler.post { this@MainActivity.stopGps() } }
         @JavascriptInterface fun startCompass() { mainHandler.post { this@MainActivity.startCompass() } }
         @JavascriptInterface fun stopCompass() { mainHandler.post { this@MainActivity.stopCompass() } }
+        @JavascriptInterface fun startAr() { mainHandler.post { this@MainActivity.startArInternal() } }
+        @JavascriptInterface fun stopAr() { mainHandler.post { this@MainActivity.stopArInternal() } }
 
         @JavascriptInterface fun keepScreenOn(on: Boolean) {
             mainHandler.post {
@@ -521,7 +763,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         /** 需与 app/build.gradle 的 versionName 一致（tools/preflight.py 会校验）；设置页会读取显示 */
-        @JavascriptInterface fun version(): String = "1.3"
+        @JavascriptInterface fun version(): String = "1.4"
 
         /** 页面诊断日志 -> logcat（tag: SatFinder-JS） */
         @JavascriptInterface fun log(msg: String) {
@@ -592,10 +834,18 @@ class MainActivity : AppCompatActivity() {
                 status("定位权限被拒绝，可用「行政区选择」", "denied")
             }
         }
+        if (requestCode == REQ_CAM) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                if (arOn) startArInternal()
+            } else {
+                runJs("window.SatNative.onArError && window.SatNative.onArError('denied')")
+            }
+        }
     }
 
     companion object {
         private const val REQ_LOC = 1001
+        private const val REQ_CAM = 1002
         private const val TAG = "SatFinder-Native"
     }
 }

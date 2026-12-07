@@ -229,6 +229,42 @@ details.fold summary{font-size:13px;color:var(--brand);cursor:pointer;outline:no
 .switch.on i{left:23px}
 .set-item select,.set-item input{width:auto;flex:0 0 110px;padding:7px 9px;font-size:14px}
 .footer{max-width:560px;margin:6px auto 20px;padding:0 14px;text-align:center;color:#9aa4b2;font-size:11.5px;line-height:1.7}
+
+/* ---- AR 实景对星 ----
+ * 背景必须透明：原生相机 TextureView 垫在 WebView 下面，这层只放叠加 UI。 */
+.fullscreen.ar{background:transparent}
+.fullscreen.ar .fs-bar{border-bottom:0;background:rgba(13,22,34,.72);border-radius:0 0 14px 14px;margin:0 8px}
+.ar-stage{flex:1;position:relative;overflow:hidden}
+.ar-stage svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.ar-crosshair{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:74px;height:74px;border:2px solid rgba(255,255,255,.85);border-radius:50%;
+  display:flex;align-items:center;justify-content:center;pointer-events:none;
+  text-shadow:0 1px 3px rgba(0,0,0,.6);
+}
+.ar-crosshair i{font-style:normal;color:#fff;font-size:17px;opacity:.85}
+.ar-crosshair.ok{border-color:#39e08b;box-shadow:0 0 0 5px rgba(57,224,139,.22)}
+.ar-guide{
+  margin:0 8px;padding:10px 12px calc(env(safe-area-inset-bottom) + 10px);
+  display:flex;flex-direction:column;align-items:center;gap:7px;
+  background:rgba(13,22,34,.72);border-radius:14px 14px 14px 14px;
+}
+.ar-keys{display:flex;flex-direction:column;align-items:center;gap:6px}
+.ar-row{display:flex;align-items:center;justify-content:center;gap:10px}
+.arkey{
+  min-width:58px;height:42px;padding:0 12px;border-radius:12px;
+  background:rgba(255,255,255,.13);color:#eaf2fb;
+  display:flex;align-items:center;justify-content:center;font-size:19px;line-height:42px;
+  opacity:.32;transition:opacity .15s,background .15s;
+}
+.arkey.on{opacity:1;background:var(--brand)}
+.arkey.center{min-width:112px;height:56px;flex-direction:column;gap:1px}
+.arkey.center b{font-size:12px;font-weight:600;line-height:1.2}
+.arkey.center.ok{background:var(--ok);opacity:1}
+.arkey.center.ok b::after{content:' ✓'}
+.ar-info{display:flex;gap:14px;color:#eaf2fb;font-size:13px;flex-wrap:wrap;justify-content:center}
+.ar-info b{font-weight:600}
+.ar-guide .hint{color:#c8d4e2;text-align:center;margin:0}
 </style>
 </head>
 <body>
@@ -358,7 +394,10 @@ details.fold summary{font-size:13px;color:var(--brand);cursor:pointer;outline:no
       <div class="hint" id="liveHint">开启后三视图中的红色指针即为手机当前朝向。</div>
     </div>
 
-    <div class="btns"><button class="btn primary big" id="btnAim">开始对星 · 罗盘</button></div>
+    <div class="btns">
+      <button class="btn primary big" id="btnAim">开始对星 · 罗盘</button>
+      <button class="btn big" id="btnAr" hidden>AR 实景对星</button>
+    </div>
   </div>
 
   <div class="footer">
@@ -366,6 +405,36 @@ details.fold summary{font-size:13px;color:var(--brand);cursor:pointer;outline:no
     极化角为高频头（LNB）相对铅垂面的旋转量，正值为顺时针（面向天线看）。
   </div>
 </main>
+
+<!-- ========== AR 实景对星全屏（背景透明，透出原生相机预览） ========== -->
+<div class="fullscreen ar hidden" id="arView">
+  <div class="fs-bar">
+    <button class="back" id="arBack">←</button>
+    <div class="ttl"><b id="arTitle">--</b><s id="arSub">--</s></div>
+    <button class="back" id="arUnit">磁北</button>
+  </div>
+  <div class="ar-stage" id="arStage">
+    <svg id="arSvg" aria-label="AR 对星叠加层"></svg>
+    <div class="ar-crosshair" id="arCrosshair"><i>＋</i></div>
+  </div>
+  <div class="ar-guide">
+    <div class="ar-keys">
+      <div class="ar-row"><span class="arkey" id="arKeyU">▲</span></div>
+      <div class="ar-row">
+        <span class="arkey" id="arKeyL">◀</span>
+        <span class="arkey center" id="arCenter"><b id="arCenterTxt">--</b></span>
+        <span class="arkey" id="arKeyR">▶</span>
+      </div>
+      <div class="ar-row"><span class="arkey" id="arKeyD">▼</span></div>
+    </div>
+    <div class="ar-info">
+      <span id="arDeltaAz">Δ方位 --</span>
+      <span id="arDeltaEl">Δ仰角 --</span>
+      <span id="arCur">当前 --</span>
+    </div>
+    <div class="hint" id="arHint">正在启动相机…</div>
+  </div>
+</div>
 
 <!-- ========== 罗盘全屏 ========== -->
 <div class="fullscreen hidden" id="compass">
@@ -947,6 +1016,12 @@ const Src = {
   stopCompass: function () {
     if (Native) { try { Native.stopCompass(); return; } catch (e) { bridgeLog('stopCompass 抛异常: ' + e); } }
     webCmpStop();
+  },
+  startAr: function () {
+    if (Native) { try { Native.startAr(); return; } catch (e) { bridgeLog('startAr 抛异常: ' + e); } }
+  },
+  stopAr: function () {
+    if (Native) { try { Native.stopAr(); return; } catch (e) { bridgeLog('stopAr 抛异常: ' + e); } }
   },
   keepOn: function (v) {
     if (Native) { try { Native.keepScreenOn(v); return; } catch (e) {} }
@@ -1753,6 +1828,210 @@ function loop() {
   _raf = requestAnimationFrame(loop);
 }
 
+/* ---------------- AR 实景对星 ----------------
+ * 原生把相机预览垫在 WebView 下面，本层只画叠加 UI：
+ *  - 屏幕中心 = 手机当前指向（方位/仰角由罗盘数据流给出）；
+ *  - 卫星标记按显示视场角(fovX/fovY，由原生 onArReady 报告)换算屏幕坐标，
+ *    出视野时钉在边缘并亮对应方向键；
+ *  - 方向键 ◀▶▲▼ 按偏差点亮，中心键在容差内变绿；对准后观察镜头里
+ *    中心处有无树木/建筑遮挡。
+ * 角度基准与罗盘页一致：azMode=mag 直接比磁北，true 则两侧都加磁偏角。 */
+const AR = { on: false, fovX: 62, fovY: 45, fovReady: false, raf: null, lastPaint: 0,
+             azSm: null, elSm: null, alignedOnce: false };
+
+function arTarget() {
+  if (satIdx < 0 || loc.lat === null) return null;
+  const s = ALL[satIdx], v = look(num(loc.lat), num(loc.lon), num(s[0]));
+  if (!isFinite(v.az) || !isFinite(v.elev)) return null;
+  return { az: num(cfg.azMode === 'mag' ? toMagAz(v.az, currentDecl()) : v.az),
+           elev: num(v.elev), name: s[1], lon: s[0] };
+}
+
+function fitArSvg() {
+  const st = $('arStage'), svg = $('arSvg');
+  const w = st.clientWidth, h = st.clientHeight;
+  if (w > 0 && h > 0) {
+    svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+  }
+}
+
+function openAr() {
+  if (!Native) return;
+  const t = arTarget();
+  if (!t) { alert('请先选择卫星并获取位置'); return; }
+  if (t.elev < 0) { alert('该卫星在本地地平线以下（仰角 ' + t.elev.toFixed(1) + '°），无法对星'); return; }
+  AR.on = true;
+  AR.fovReady = false; AR.fovX = 62; AR.fovY = 45;
+  AR.azSm = null; AR.elSm = null; AR.alignedOnce = false;
+  AR.lastPaint = 0;
+  $('arView').classList.remove('hidden');
+  $('arTitle').textContent = t.name + '  ' + t.lon.toFixed(1) + '°E';
+  $('arSub').textContent = '目标：方位 ' + t.az.toFixed(1) + '°　仰角 ' + t.elev.toFixed(1) + '°';
+  $('arUnit').textContent = cfg.azMode === 'mag' ? '磁北' : '真北';
+  $('arCenter').classList.remove('ok');
+  $('arHint').textContent = '正在启动相机…（首次使用会请求相机权限）';
+  fitArSvg();
+  Src.startCompass();
+  Src.keepOn(cfg.keep);
+  Src.startAr();
+  arLoop();
+}
+
+function closeAr() {
+  if (!AR.on) return;
+  AR.on = false;
+  if (AR.raf !== null) { cancelAnimationFrame(AR.raf); AR.raf = null; }
+  $('arView').classList.add('hidden');
+  Src.stopAr();
+  Src.keepOn(false);
+  Src.stopCompass();
+  /* 实时方向若原本开着（H.on），恢复传感器监听，红针不至于停摆 */
+  if (H.on && !document.hidden) Src.startCompass();
+  AR.azSm = null; AR.elSm = null;
+}
+
+/* AR 姿态换算：返回 {dAz, dEl, curAz, curEl}；无新鲜传感器数据时 dAz/dEl 为 null */
+function arPose(t) {
+  const fresh = (Date.now() - H.last) < 1500 && H.az !== null && H.elev !== null;
+  if (fresh) {
+    if (AR.azSm === null) { AR.azSm = H.az; AR.elSm = H.elev; }
+    let d = H.az - AR.azSm;
+    while (d > 180) d -= 360; while (d < -180) d += 360;
+    AR.azSm = norm360(AR.azSm + d * cfg.smooth);
+    AR.elSm = AR.elSm + (H.elev - AR.elSm) * cfg.smooth;
+  }
+  const curAz = (AR.azSm === null) ? null : (cfg.azMode === 'mag' ? AR.azSm : norm360(AR.azSm + currentDecl()));
+  if (curAz === null || !fresh) return { fresh: false, dAz: null, dEl: null, curAz: curAz, curEl: AR.elSm };
+  return { fresh: true, dAz: angDiff(curAz, t.az), dEl: AR.elSm - t.elev, curAz: curAz, curEl: AR.elSm };
+}
+
+function arLoop() {
+  if (!AR.on) return;
+  const now = Date.now();
+  if (now - AR.lastPaint >= 66) {   /* 15fps 足够引导用，省电 */
+    AR.lastPaint = now;
+    arPaint();
+  }
+  AR.raf = requestAnimationFrame(arLoop);
+}
+
+function arPaint() {
+  const t = arTarget();
+  if (!t) return;
+  const p = arPose(t);
+  const tol = num(cfg.tol, 1);
+  const st = $('arStage'), svg = $('arSvg');
+  const W = st.clientWidth, H2 = st.clientHeight;
+
+  /* 方向键与中心键 */
+  const inAz = p.dAz !== null && Math.abs(p.dAz) <= tol;
+  const inEl = p.dEl !== null && Math.abs(p.dEl) <= tol;
+  const aligned = p.fresh && inAz && inEl;
+  $('arKeyL').classList.toggle('on', p.dAz !== null && p.dAz > tol);
+  $('arKeyR').classList.toggle('on', p.dAz !== null && p.dAz < -tol);
+  $('arKeyU').classList.toggle('on', p.dEl !== null && p.dEl < -tol);
+  $('arKeyD').classList.toggle('on', p.dEl !== null && p.dEl > tol);
+  const ck = $('arCenter');
+  ck.classList.toggle('ok', aligned);
+  $('arCenterTxt').textContent = !p.fresh ? '等待数据'
+    : (aligned ? '已对准' : (Math.abs(p.dAz) > Math.abs(p.dEl || 0)
+        ? '差 ' + Math.abs(p.dAz).toFixed(1) + '°'
+        : '差 ' + Math.abs(p.dEl).toFixed(1) + '°'));
+  $('arCrosshair').classList.toggle('ok', aligned);
+
+  /* 数值行 */
+  $('arDeltaAz').textContent = p.dAz === null ? 'Δ方位 --'
+    : 'Δ方位 ' + (p.dAz > 0 ? '左' : '右') + Math.abs(p.dAz).toFixed(1) + '°';
+  $('arDeltaEl').textContent = p.dEl === null ? 'Δ仰角 --'
+    : 'Δ仰角 ' + (p.dEl > 0 ? '降' : '升') + Math.abs(p.dEl).toFixed(1) + '°';
+  $('arCur').textContent = p.fresh ? ('当前 ' + p.curAz.toFixed(1) + '° / ' + p.curEl.toFixed(1) + '°') : '当前 --';
+
+  /* 提示语：对准后转遮挡观察 */
+  if (aligned) {
+    $('arHint').textContent = '已对准：屏幕中心圆即卫星方向 —— 观察画面中央有无树木/楼房遮挡，此方向即天线应对准的方向。';
+  } else if (p.fresh) {
+    $('arHint').textContent = '竖直持机，按亮起的方向键转动手机，直到中心键变绿。';
+  } else if (AR.fovReady) {
+    $('arHint').textContent = '等待方向传感器数据…请远离金属物体，必要时按「8」字校准罗盘。';
+  }
+
+  /* 对准反馈（边沿触发，与罗盘页同款） */
+  if (aligned && !AR.alignedOnce) {
+    AR.alignedOnce = true;
+    if (cfg.sound) Src.beep(1000, 160);
+    if (cfg.vib) Src.buzz(120);
+  } else if (!aligned) AR.alignedOnce = false;
+
+  /* 叠加层：卫星标记 + 出视野边缘箭头（SVG 属性一律走 svgEl/setAttribute，
+     不能用 Object.assign —— SVGLineElement 的 x1 等是只读属性，严格模式会抛 TypeError） */
+  while (svg.firstChild) svg.removeChild(svg.firstChild);
+  if (!p.fresh) return;
+  const halfX = AR.fovX / 2, halfY = AR.fovY / 2;
+  /* 目标相对中心的角偏移：dAz>0 = 目标在左，dEl>0 = 目标在下 */
+  let x = W / 2 + (-p.dAz / halfX) * (W / 2);
+  let y = H2 / 2 + (p.dEl / halfY) * (H2 / 2);
+  const pad = 26;
+  const inView = x >= pad && x <= W - pad && y >= pad && y <= H2 - pad;
+  let ex = 0, ey = 0; /* 出视野时的边缘箭头方向 */
+  if (!inView) {
+    ex = x < pad ? -1 : (x > W - pad ? 1 : 0);
+    ey = y < pad ? -1 : (y > H2 - pad ? 1 : 0);
+    x = Math.max(pad, Math.min(W - pad, x));
+    y = Math.max(pad, Math.min(H2 - pad, y));
+  }
+  const col = aligned ? '#39e08b' : '#ff5f56';
+  if (!inView) {
+    svgEl('line', { x1: x, y1: y, x2: x + ex * 30, y2: y + ey * 30,
+      stroke: col, 'stroke-width': 3, 'stroke-linecap': 'round' }, svg);
+    svgEl('circle', { cx: x, cy: y, r: 6, fill: col }, svg);
+  } else {
+    svgEl('circle', { cx: x, cy: y, r: 22, fill: 'rgba(255,95,86,.14)',
+      stroke: col, 'stroke-width': 2.5 }, svg);
+    svgEl('line', { x1: x - 26, y1: y, x2: x - 18, y2: y, stroke: col, 'stroke-width': 2 }, svg);
+    svgEl('line', { x1: x + 18, y1: y, x2: x + 26, y2: y, stroke: col, 'stroke-width': 2 }, svg);
+    svgEl('line', { x1: x, y1: y - 26, x2: x, y2: y - 18, stroke: col, 'stroke-width': 2 }, svg);
+    svgEl('line', { x1: x, y1: y + 18, x2: x, y2: y + 26, stroke: col, 'stroke-width': 2 }, svg);
+    const lbl = svgEl('text', { x: x, y: y - 32, 'text-anchor': 'middle',
+      'font-size': 13, 'font-weight': 600, fill: col,
+      style: 'paint-order:stroke;stroke:rgba(0,0,0,.55);stroke-width:3px' }, svg);
+    lbl.textContent = '卫星方向';
+  }
+}
+
+/* 原生回调 */
+window.SatNative.onArReady = function (fovX, fovY) {
+  AR.fovX = (isFinite(fovX) && fovX > 20 && fovX < 170) ? fovX : 62;
+  AR.fovY = (isFinite(fovY) && fovY > 20 && fovY < 170) ? fovY : 45;
+  AR.fovReady = true;
+  if (AR.on) {
+    $('arHint').textContent = '相机已就绪（视场 ' + AR.fovX.toFixed(0) + '°×' + AR.fovY.toFixed(0) +
+      '°）：竖直持机，按亮起的方向键转动手机。';
+  }
+};
+window.SatNative.onArError = function (code) {
+  const map = {
+    perm: '需要相机权限：请在弹窗中允许，或到「设置 → 应用权限」手动开启。',
+    denied: '相机权限被拒绝：点「←」退出后，在系统设置里手动开启相机权限。',
+    device: '相机启动失败：可能被其他应用占用，请退出后重试。',
+    session: '相机会话创建失败：请退出 AR 重试。',
+    nocamera: '未找到可用的后置摄像头。'
+  };
+  if (AR.on) $('arHint').textContent = map[code] || ('AR 启动失败：' + code);
+  else Src.toast(map[code] || 'AR 启动失败');
+};
+window.SatNative.onArClosed = function () {
+  /* 切后台等场景原生已自行关掉相机，这里只收 UI */
+  if (AR.on) {
+    AR.on = false;
+    if (AR.raf !== null) { cancelAnimationFrame(AR.raf); AR.raf = null; }
+    $('arView').classList.add('hidden');
+    Src.keepOn(false);
+    Src.stopCompass();
+    if (H.on && !document.hidden) Src.startCompass();
+    AR.azSm = null; AR.elSm = null;
+  }
+};
+
 /* ---------------- 设置页 ---------------- */
 function bindSwitch(el, get, set) {
   el.classList.toggle('on', !!get());
@@ -1833,6 +2112,17 @@ function bindUI() {
   });
   $('btnAim').onclick = openCompass;
   $('cmpBack').onclick = closeCompass;
+  $('btnAr').onclick = openAr;
+  $('arBack').onclick = closeAr;
+  $('arUnit').onclick = function () {
+    cfg.azMode = cfg.azMode === 'mag' ? 'true' : 'mag'; save();
+    this.textContent = cfg.azMode === 'mag' ? '磁北' : '真北';
+    $('setAzMode').value = cfg.azMode;
+    renderResult();
+    const t = arTarget();
+    if (t) $('arSub').textContent = '目标：方位 ' + t.az.toFixed(1) + '°　仰角 ' + t.elev.toFixed(1) + '°';
+  };
+  window.addEventListener('resize', function () { if (AR.on) fitArSvg(); });
   $('cmpUnit').onclick = function () {
     cfg.azMode = cfg.azMode === 'mag' ? 'true' : 'mag'; save();
     this.textContent = cfg.azMode === 'mag' ? '磁北' : '真北';
@@ -1907,7 +2197,10 @@ function boot() {
     for (let i = 0; i < ALL.length; i++) { if (satKey(ALL[i]) === cfg.lastSat) { satIdx = i; break; } }
   }
   setLocUI();
-  if (Src.isNative) $('nativeOnly').hidden = false;
+  if (Src.isNative) {
+    $('nativeOnly').hidden = false;
+    $('btnAr').hidden = false; /* AR 依赖原生相机，网页版隐藏 */
+  }
   renderAll();
   /* 恢复页签 */
   if (cfg.lastTab === 'region') showTab('region');
@@ -1941,7 +2234,8 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
 /* 供原生调用：处理物理返回键（先关全屏页） */
 window.SatApp = {
   onBack: function () {
-    if (!$('compass').classList.contains('hidden')) { closeCompass(); return true; }
+    if (!$('arView').classList.contains('hidden')) { closeAr(); return true; }
+  if (!$('compass').classList.contains('hidden')) { closeCompass(); return true; }
     if (!$('satEdit').classList.contains('hidden')) { closeSatEdit(); return true; }
     if (!$('settings').classList.contains('hidden')) { $('settings').classList.add('hidden'); return true; }
     return false;
@@ -1951,7 +2245,8 @@ window.SatApp = {
     return {
       liveOn: H.on, liveAz: H.az, liveElev: H.elev,
       lastResult: lastResult, azMode: cfg.azMode,
-      lat: loc.lat, lon: loc.lon, satIdx: satIdx, pol: curPol()
+      lat: loc.lat, lon: loc.lon, satIdx: satIdx, pol: curPol(),
+      arOn: AR.on, arFovReady: AR.fovReady, arFovX: AR.fovX, arFovY: AR.fovY
     };
   }
 };
