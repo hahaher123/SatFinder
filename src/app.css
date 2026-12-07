@@ -223,6 +223,10 @@ details.fold summary{font-size:13px;color:var(--brand);cursor:pointer;outline:no
 /* ---- AR 实景对星 ----
  * 背景必须透明：原生相机 TextureView 垫在 WebView 下面，这层只放叠加 UI。 */
 .fullscreen.ar{background:transparent}
+/* ★ AR 模式下 body 背景必须去掉（body 背景会扩散到画布，把相机挡成灰底），
+   页面内容藏起来（visibility 不改变布局，退回时无跳动） */
+body.ar-on{background:transparent}
+body.ar-on > :not(#arView){visibility:hidden}
 .fullscreen.ar .fs-bar{border-bottom:0;background:rgba(13,22,34,.72);border-radius:0 0 14px 14px;margin:0 8px}
 .ar-stage{flex:1;position:relative;overflow:hidden}
 .ar-stage svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}

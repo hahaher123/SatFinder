@@ -581,19 +581,26 @@ class MainActivity : AppCompatActivity() {
         camDevice = null
     }
 
-    /** TextureView 尺寸变化 / 预览尺寸确定后重算旋转矩阵（竖屏铺满，居中裁切） */
+    /**
+     * 竖屏铺满的旋转矩阵。
+     * 关键点：TextureView 会先把缓冲区【拉伸】铺满 view，所以不能只做
+     * 「旋转 + 等比放大」——要先旋转，再对旋转后的内容矩形 (vh×vw)
+     * 做非等比缩放，使其比例还原为竖屏口径 (w2×h2) 且覆盖整屏（cover 裁切）。
+     */
     private fun configureTransform() {
         if (camView.width == 0 || camView.height == 0) return
         val size = previewSize ?: return
         val vw = camView.width.toFloat()
         val vh = camView.height.toFloat()
-        val pw = size.width.toFloat()
-        val ph = size.height.toFloat()
+        val pw = size.width.toFloat()   // 横向流宽
+        val ph = size.height.toFloat()  // 横向流高
+        val cx = vw / 2f
+        val cy = vh / 2f
         val m = Matrix()
-        /* 预览流横向 (pw>ph)，旋转 90° 后屏幕占位变成 (ph, pw)，取 max 等比放大铺满 */
-        val s = max(vw / ph, vh / pw)
-        m.postRotate(90f, vw / 2f, vh / 2f)
-        m.postScale(s, s, vw / 2f, vh / 2f)
+        m.postRotate(90f, cx, cy)
+        val w2 = max(vw, vh * ph / pw)
+        val h2 = max(vh, vw * pw / ph)
+        m.postScale(w2 / vh, h2 / vw, cx, cy)
         camView.setTransform(m)
     }
 
@@ -634,10 +641,19 @@ class MainActivity : AppCompatActivity() {
                         cropW = arr.width().toDouble()
                         cropH = cropW / streamAspect
                     }
-                    val hFovSensor = 2 * Math.atan(cropW / 2 / f)
-                    val vFovSensor = 2 * Math.atan(cropH / 2 / f)
-                    /* 竖屏显示：屏幕水平方向对应传感器纵轴，垂直方向对应传感器横轴 */
-                    return Triple(bestId, bestSize, Pair(Math.toDegrees(vFovSensor), Math.toDegrees(hFovSensor)))
+                    /* 显示裁切补偿：竖屏 cover 后屏幕只显示内容矩形的一部分，
+                       有效视场角按可见比例（tan 域线性）折算，否则 JS 画标记会偏 */
+                    val pw = bestSize.width.toDouble()
+                    val ph2 = bestSize.height.toDouble()
+                    val vw2 = if (viewW > 0) viewW.toDouble() else 1080.0
+                    val vh2 = if (viewH > 0) viewH.toDouble() else 2280.0
+                    val w2 = maxOf(vw2, vh2 * ph2 / pw)
+                    val h2 = maxOf(vh2, vw2 * pw / ph2)
+                    val fovX = Math.toDegrees(2 * Math.atan(cropH / 2 / f * vw2 / w2))
+                    val fovY = Math.toDegrees(2 * Math.atan(cropW / 2 / f * vh2 / h2))
+                    android.util.Log.d(TAG, "AR fov: crop=${cropW}x${
+                        cropH} f=$f view=${vw2}x$vh2 cover=${w2}x$h2 -> fovX=$fovX fovY=$fovY")
+                    return Triple(bestId, bestSize, Pair(fovX, fovY))
                 }
             }
         }
@@ -676,11 +692,13 @@ class MainActivity : AppCompatActivity() {
                         val req = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
                         req.addTarget(android.view.Surface(st))
                         req.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+                        val fov = pendingFov ?: Pair(62.0, 45.0)
                         try {
                             session.setRepeatingRequest(req.build(), null, camHandler)
-                            val fov = pendingFov ?: Pair(62.0, 45.0)
+                            android.util.Log.d(TAG, "AR: preview running size=$size fov=${fov.first}/${fov.second}")
                             runJs("window.SatNative.onArReady && window.SatNative.onArReady(${fov.first},${fov.second})")
                         } catch (e: Exception) {
+                            android.util.Log.w(TAG, "AR: setRepeatingRequest failed: $e")
                             runJs("window.SatNative.onArError && window.SatNative.onArError('session')")
                         }
                     }
@@ -703,6 +721,8 @@ class MainActivity : AppCompatActivity() {
         }
         previewSize = picked.second
         pendingFov = picked.third
+        android.util.Log.d(TAG, "AR: openCamera id=${picked.first} size=${picked.second} " +
+            "view=${vw}x$vh fov=${picked.third.first}/${picked.third.second}")
         ensureCamThread()
         mainHandler.post { configureTransform() }
         try {
@@ -764,7 +784,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         /** 需与 app/build.gradle 的 versionName 一致（tools/preflight.py 会校验）；设置页会读取显示 */
-        @JavascriptInterface fun version(): String = "1.4"
+        @JavascriptInterface fun version(): String = "1.4.1"
 
         /** 页面诊断日志 -> logcat（tag: SatFinder-JS） */
         @JavascriptInterface fun log(msg: String) {

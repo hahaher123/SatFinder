@@ -233,6 +233,10 @@ details.fold summary{font-size:13px;color:var(--brand);cursor:pointer;outline:no
 /* ---- AR 实景对星 ----
  * 背景必须透明：原生相机 TextureView 垫在 WebView 下面，这层只放叠加 UI。 */
 .fullscreen.ar{background:transparent}
+/* ★ AR 模式下 body 背景必须去掉（body 背景会扩散到画布，把相机挡成灰底），
+   页面内容藏起来（visibility 不改变布局，退回时无跳动） */
+body.ar-on{background:transparent}
+body.ar-on > :not(#arView){visibility:hidden}
 .fullscreen.ar .fs-bar{border-bottom:0;background:rgba(13,22,34,.72);border-radius:0 0 14px 14px;margin:0 8px}
 .ar-stage{flex:1;position:relative;overflow:hidden}
 .ar-stage svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
@@ -1830,12 +1834,15 @@ function loop() {
 
 /* ---------------- AR 实景对星 ----------------
  * 原生把相机预览垫在 WebView 下面，本层只画叠加 UI：
- *  - 屏幕中心 = 手机当前指向（方位/仰角由罗盘数据流给出）；
+ *  - 屏幕中心 = 手机镜头当前指向（方位/仰角由罗盘数据流换算得出）；
  *  - 卫星标记按显示视场角(fovX/fovY，由原生 onArReady 报告)换算屏幕坐标，
  *    出视野时钉在边缘并亮对应方向键；
  *  - 方向键 ◀▶▲▼ 按偏差点亮，中心键在容差内变绿；对准后观察镜头里
  *    中心处有无树木/建筑遮挡。
- * 角度基准与罗盘页一致：azMode=mag 直接比磁北，true 则两侧都加磁偏角。 */
+ * 角度基准与罗盘页一致：azMode=mag 直接比磁北，true 则两侧都加磁偏角。
+ * ★ 姿势模型：AR 是「拍照姿势」（镜头对准目标），而罗盘数据流的仰角是
+ *   「手机顶边」的抬升角（罗盘页的魔杖模型）。镜头仰角 = 90° − 顶边仰角，
+ *   必须换算后再比对，否则引导方向正好相反（2026-12-07 真机实测踩坑）。 */
 const AR = { on: false, fovX: 62, fovY: 45, fovReady: false, raf: null, lastPaint: 0,
              azSm: null, elSm: null, alignedOnce: false };
 
@@ -1864,6 +1871,7 @@ function openAr() {
   AR.fovReady = false; AR.fovX = 62; AR.fovY = 45;
   AR.azSm = null; AR.elSm = null; AR.alignedOnce = false;
   AR.lastPaint = 0;
+  document.body.classList.add('ar-on'); /* 关键：body 背景透出相机层 */
   $('arView').classList.remove('hidden');
   $('arTitle').textContent = t.name + '  ' + t.lon.toFixed(1) + '°E';
   $('arSub').textContent = '目标：方位 ' + t.az.toFixed(1) + '°　仰角 ' + t.elev.toFixed(1) + '°';
@@ -1882,6 +1890,7 @@ function closeAr() {
   AR.on = false;
   if (AR.raf !== null) { cancelAnimationFrame(AR.raf); AR.raf = null; }
   $('arView').classList.add('hidden');
+  document.body.classList.remove('ar-on');
   Src.stopAr();
   Src.keepOn(false);
   Src.stopCompass();
@@ -1890,7 +1899,8 @@ function closeAr() {
   AR.azSm = null; AR.elSm = null;
 }
 
-/* AR 姿态换算：返回 {dAz, dEl, curAz, curEl}；无新鲜传感器数据时 dAz/dEl 为 null */
+/* AR 姿态换算：返回 {fresh, dAz, dEl, curAz, curEl}
+ * ★ 镜头仰角 = 90° − 顶边仰角（拍照姿势换算，见文件头说明） */
 function arPose(t) {
   const fresh = (Date.now() - H.last) < 1500 && H.az !== null && H.elev !== null;
   if (fresh) {
@@ -1901,8 +1911,9 @@ function arPose(t) {
     AR.elSm = AR.elSm + (H.elev - AR.elSm) * cfg.smooth;
   }
   const curAz = (AR.azSm === null) ? null : (cfg.azMode === 'mag' ? AR.azSm : norm360(AR.azSm + currentDecl()));
-  if (curAz === null || !fresh) return { fresh: false, dAz: null, dEl: null, curAz: curAz, curEl: AR.elSm };
-  return { fresh: true, dAz: angDiff(curAz, t.az), dEl: AR.elSm - t.elev, curAz: curAz, curEl: AR.elSm };
+  const curEl = (AR.elSm === null) ? null : 90 - AR.elSm; /* 镜头仰角 */
+  if (curAz === null || !fresh) return { fresh: false, dAz: null, dEl: null, curAz: curAz, curEl: curEl };
+  return { fresh: true, dAz: angDiff(curAz, t.az), dEl: curEl - t.elev, curAz: curAz, curEl: curEl };
 }
 
 function arLoop() {
@@ -1950,7 +1961,7 @@ function arPaint() {
   if (aligned) {
     $('arHint').textContent = '已对准：屏幕中心圆即卫星方向 —— 观察画面中央有无树木/楼房遮挡，此方向即天线应对准的方向。';
   } else if (p.fresh) {
-    $('arHint').textContent = '竖直持机，按亮起的方向键转动手机，直到中心键变绿。';
+    $('arHint').textContent = '像拍照一样用镜头对准目标：按亮起的方向键转动手机，直到中心键变绿。';
   } else if (AR.fovReady) {
     $('arHint').textContent = '等待方向传感器数据…请远离金属物体，必要时按「8」字校准罗盘。';
   }
@@ -2005,7 +2016,7 @@ window.SatNative.onArReady = function (fovX, fovY) {
   AR.fovReady = true;
   if (AR.on) {
     $('arHint').textContent = '相机已就绪（视场 ' + AR.fovX.toFixed(0) + '°×' + AR.fovY.toFixed(0) +
-      '°）：竖直持机，按亮起的方向键转动手机。';
+      '°）：像拍照一样用镜头对准目标方向。';
   }
 };
 window.SatNative.onArError = function (code) {
@@ -2025,6 +2036,7 @@ window.SatNative.onArClosed = function () {
     AR.on = false;
     if (AR.raf !== null) { cancelAnimationFrame(AR.raf); AR.raf = null; }
     $('arView').classList.add('hidden');
+    document.body.classList.remove('ar-on');
     Src.keepOn(false);
     Src.stopCompass();
     if (H.on && !document.hidden) Src.startCompass();

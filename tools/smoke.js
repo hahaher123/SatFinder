@@ -374,16 +374,18 @@ function lsAll(w) {
   const fovDbg = aw.SatApp.debug();
   assert(fovDbg.arFovReady === true && fovDbg.arFovX === 62 && fovDbg.arFovY === 45,
     'onArReady 视场角生效', fovDbg.arFovX + '×' + fovDbg.arFovY);
-  /* 喂姿态：正对目标 -> 中心键变绿 */
+  /* 喂姿态：正对目标 -> 中心键变绿。
+     AR 用拍照姿势换算（镜头仰角 = 90° − 顶边仰角），
+     所以要让镜头对准目标仰角，顶边仰角要喂 90 − tgtEl。 */
   const tgtAzM = dbgA.lastResult.azM, tgtEl = dbgA.lastResult.elev;
-  aw.SatNative.onCompass(tgtAzM, tgtEl, 3);
+  aw.SatNative.onCompass(tgtAzM, 90 - tgtEl, 3);
   await flush(180);
   assert($a('arCenterTxt').textContent === '已对准', '正对目标：中心键显示已对准', $a('arCenterTxt').textContent);
   assert($a('arCenter').className.indexOf('ok') >= 0, '中心键变绿');
   assert($a('arKeyL').className.indexOf('on') < 0 && $a('arKeyR').className.indexOf('on') < 0,
     '已对准时左右方向键不亮');
-  /* 偏右 10°：目标在左 -> 左键亮 */
-  aw.SatNative.onCompass((tgtAzM + 10 + 360) % 360, tgtEl, 3);
+  /* 偏右 10°、镜头仍对准目标仰角：目标在左 -> 左键亮 */
+  aw.SatNative.onCompass((tgtAzM + 10 + 360) % 360, 90 - tgtEl, 3);
   await flush(180);
   assert($a('arCenterTxt').textContent.indexOf('已对准') < 0, '偏 10° 后退出对准态', $a('arCenterTxt').textContent);
   assert($a('arKeyL').className.indexOf('on') >= 0, '目标在左：左键亮起');
