@@ -48,6 +48,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import kotlin.concurrent.thread
+import kotlin.math.max
 
 /**
  * 卫星对星助手 —— WebView 外壳。
