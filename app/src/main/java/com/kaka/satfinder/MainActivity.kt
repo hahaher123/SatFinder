@@ -593,9 +593,8 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * 竖屏铺满的旋转矩阵。
-     * 关键点：TextureView 会先把缓冲区【拉伸】铺满 view，所以不能只做
-     * 「旋转 + 等比放大」——要先旋转，再对旋转后的内容矩形 (vh×vw)
-     * 做非等比缩放，使其比例还原为竖屏口径 (w2×h2) 且覆盖整屏（cover 裁切）。
+     * TextureView 先把 buffer 拉伸铺满 view，必须再用统一的等比 cover 系数还原比例。
+     * 本机后置预览 buffer 实测需 -90° 才与真实世界方向一致；正负角不能照搬 JPEG 旋转。
      */
     private fun configureTransform() {
         if (camView.width == 0 || camView.height == 0) return
@@ -611,7 +610,7 @@ class MainActivity : AppCompatActivity() {
          * 另一个放大到 ~2.16（差 3.9 倍），画面被拉伸变形。
          * 正解：buffer 旋转 90° 后占 (bh, bw)，用【单一】scale 等比放大铺满 view：
          *   scale = max(vw / bh, vh / bw)
-         * 旋转角由 sf_preview_rot.txt 覆盖（默认 90），真机可 adb push 角度当场试，免重编译。 */
+         * 旋转角由 sf_preview_rot.txt 覆盖（默认 -90），真机可 adb push 角度当场试，免重编译。 */
         val rot = previewRot()
         /* 旋转 90/270 时 buffer 占位变成 (bh, bw)，否则仍是 (bw, bh)；
            scale 公式随角度自适应，调试文件切角度时无需重新编译。 */
@@ -624,15 +623,15 @@ class MainActivity : AppCompatActivity() {
         android.util.Log.d(TAG, "AR transform view=${vw}x$vh buf=${bw}x$bh scale=$s rot=$rot")
     }
 
-    /** 预览旋转角（度）：优先读 getExternalFilesDir 下的调试文件，默认 90 */
+    /** 预览旋转角（度）：优先读 getExternalFilesDir 下的调试文件，默认 -90 */
     private fun previewRot(): Float {
         return try {
             val f = java.io.File(getExternalFilesDir(null), "sf_preview_rot.txt")
             if (f.exists()) {
                 val v = f.readText().trim().toFloatOrNull()
-                if (v != null && v >= -180f && v <= 180f) v else 90f
-            } else 90f
-        } catch (_: Exception) { 90f }
+                if (v != null && v >= -180f && v <= 180f) v else -90f
+            } else -90f
+        } catch (_: Exception) { -90f }
     }
 
     /** 选一个后置摄像头，返回 camId / 预览尺寸 / 竖屏显示视场角(fovX, fovY) */
@@ -815,7 +814,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         /** 需与 app/build.gradle 的 versionName 一致（tools/preflight.py 会校验）；设置页会读取显示 */
-        @JavascriptInterface fun version(): String = "1.5.2"
+        @JavascriptInterface fun version(): String = "1.5.3"
 
         /** 页面诊断日志 -> logcat（tag: SatFinder-JS） */
         @JavascriptInterface fun log(msg: String) {
