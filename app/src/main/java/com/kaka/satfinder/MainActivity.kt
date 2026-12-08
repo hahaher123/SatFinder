@@ -513,13 +513,23 @@ class MainActivity : AppCompatActivity() {
         finishCompass()
     }
 
-    /** orient[0] 为相对磁北的方位角；R[7] 为设备顶边(世界Y轴)的天顶分量 -> 仰角 */
+    /**
+     * 两套姿态口径一起报，由页面按姿势自选：
+     *  - 顶边模型（魔杖）：az=orient[0]、elev=asin(R[7])，平放手机时顶边指目标 —— 罗盘页用；
+     *  - 镜头模型（拍照）：设备 -Z 轴，az=atan2(-R[2],-R[5])、elev=asin(-R[8])，AR 页用。
+     * ★ 为什么必须分开：拍照姿势下手机竖起，顶边的水平投影(R[1],R[4])趋近 0，
+     *   atan2 进退化区，方位会在 ±180° 之间乱翻（v1.4.1 实测「抬起时方位反了」）。
+     */
     private fun finishCompass() {
         var az = Math.toDegrees(orient[0].toDouble())
         az = ((az % 360) + 360) % 360
         val sinE = R[7].coerceIn(-1f, 1f)
         val elev = Math.toDegrees(Math.asin(sinE.toDouble()))
-        runJs("window.SatNative.onCompass($az,$elev,$magAccuracy)")
+        /* 镜头轴 = 设备 -Z：R 的第 3 列(R[2],R[5],R[8])是设备 +Z 在世界坐标(east,north,up)的分量 */
+        var camAz = Math.toDegrees(Math.atan2((-R[2]).toDouble(), (-R[5]).toDouble()))
+        camAz = ((camAz % 360) + 360) % 360
+        val camEl = Math.toDegrees(Math.asin((-R[8]).coerceIn(-1f, 1f).toDouble()))
+        runJs("window.SatNative.onCompass($az,$elev,$magAccuracy,$camAz,$camEl)")
     }
 
     // ===================== AR 相机 =====================
@@ -784,7 +794,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         /** 需与 app/build.gradle 的 versionName 一致（tools/preflight.py 会校验）；设置页会读取显示 */
-        @JavascriptInterface fun version(): String = "1.4.1"
+        @JavascriptInterface fun version(): String = "1.4.2"
 
         /** 页面诊断日志 -> logcat（tag: SatFinder-JS） */
         @JavascriptInterface fun log(msg: String) {

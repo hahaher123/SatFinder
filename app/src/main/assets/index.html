@@ -1132,10 +1132,14 @@ window.SatNative.onGpsStatus = function (st, code, diag) {
    * （见 v1.3 反馈）。正确做法是让它一直可点、点了给明确反馈。
    */
 };
-function onCompass(azDeg, elevDeg, accuracy) {
+/* az/elev = 顶边模型（罗盘页用）；camAz/camEl = 镜头模型（AR 页用，设备 -Z 轴）
+ * 老版本原生只报 3 个参数，此时 camAz/camEl 为 null，AR 走降级换算。 */
+function onCompass(azDeg, elevDeg, accuracy, camAzDeg, camElDeg) {
   cmp.az = azDeg; cmp.elevDev = elevDeg; cmp.acc = (typeof accuracy === 'number' ? accuracy : 3);
   cmp.last = Date.now();
   H.az = azDeg; H.elev = elevDeg; H.acc = cmp.acc; H.last = cmp.last;
+  H.camAz = (typeof camAzDeg === 'number' && isFinite(camAzDeg)) ? camAzDeg : null;
+  H.camEl = (typeof camElDeg === 'number' && isFinite(camElDeg)) ? camElDeg : null;
   scheduleLive();
 }
 window.SatNative.onCompass = onCompass;
@@ -1551,7 +1555,7 @@ function drawSkView(svg, skew) {
 
 /* ---------------- 实时姿态：手机罗盘(方位角) + 加速度(俯仰角) ---------------- */
 /* 设备给出的方位角是相对磁北的；切到真北基准时补磁偏角 */
-const H = { on: false, az: null, elev: null, acc: 3, last: 0, timer: null, lastPaint: 0, warnTimer: null, warned: false };
+const H = { on: false, az: null, elev: null, camAz: null, camEl: null, acc: 3, last: 0, timer: null, lastPaint: 0, warnTimer: null, warned: false };
 function liveAzShown() {
   if (H.az === null) return null;
   return cfg.azMode === 'mag' ? H.az : norm360(H.az + currentDecl());
@@ -1840,9 +1844,10 @@ function loop() {
  *  - 方向键 ◀▶▲▼ 按偏差点亮，中心键在容差内变绿；对准后观察镜头里
  *    中心处有无树木/建筑遮挡。
  * 角度基准与罗盘页一致：azMode=mag 直接比磁北，true 则两侧都加磁偏角。
- * ★ 姿势模型：AR 是「拍照姿势」（镜头对准目标），而罗盘数据流的仰角是
- *   「手机顶边」的抬升角（罗盘页的魔杖模型）。镜头仰角 = 90° − 顶边仰角，
- *   必须换算后再比对，否则引导方向正好相反（2026-12-07 真机实测踩坑）。 */
+ * ★ 姿势模型：AR 是「拍照姿势」（镜头对准目标），姿态必须取原生上报的
+ *   「镜头轴」读数(camAz/camEl = 设备 −Z)；罗盘页那套 az/elev 是「手机顶边」的
+ *   指向（魔杖模型），手机竖起时顶边水平投影趋近 0、方位在退化区乱翻，
+ *   照搬会得到「抬起时方位反向」（2026-12-07 真机实测踩坑）。 */
 const AR = { on: false, fovX: 62, fovY: 45, fovReady: false, raf: null, lastPaint: 0,
              azSm: null, elSm: null, alignedOnce: false };
 
@@ -1899,19 +1904,24 @@ function closeAr() {
   AR.azSm = null; AR.elSm = null;
 }
 
-/* AR 姿态换算：返回 {fresh, dAz, dEl, curAz, curEl}
- * ★ 镜头仰角 = 90° − 顶边仰角（拍照姿势换算，见文件头说明） */
+/* AR 姿态换算：返回 {fresh, dAz, dEl, curAz, curEl, curElSrc}
+ * ★ AR 是拍照姿势，必须用「镜头轴」读数（原生 camAz/camEl），不能用顶边模型：
+ *   手机竖起时顶边水平投影≈0，方位在退化区乱翻（v1.4.1 实测「抬起时方位反了」）。
+ *   老版本原生没有镜头读数时才降级：镜头仰角 = 顶边仰角 − 90°（拿平是 -90，竖直是 0）。 */
 function arPose(t) {
-  const fresh = (Date.now() - H.last) < 1500 && H.az !== null && H.elev !== null;
+  const hasCam = (typeof H.camAz === 'number' && typeof H.camEl === 'number');
+  const srcAz = hasCam ? H.camAz : H.az;
+  const srcEl = hasCam ? H.camEl : (H.elev === null ? null : H.elev - 90);
+  const fresh = (Date.now() - H.last) < 1500 && srcAz !== null && srcEl !== null;
   if (fresh) {
-    if (AR.azSm === null) { AR.azSm = H.az; AR.elSm = H.elev; }
-    let d = H.az - AR.azSm;
+    if (AR.azSm === null) { AR.azSm = srcAz; AR.elSm = srcEl; }
+    let d = srcAz - AR.azSm;
     while (d > 180) d -= 360; while (d < -180) d += 360;
     AR.azSm = norm360(AR.azSm + d * cfg.smooth);
-    AR.elSm = AR.elSm + (H.elev - AR.elSm) * cfg.smooth;
+    AR.elSm = AR.elSm + (srcEl - AR.elSm) * cfg.smooth;
   }
   const curAz = (AR.azSm === null) ? null : (cfg.azMode === 'mag' ? AR.azSm : norm360(AR.azSm + currentDecl()));
-  const curEl = (AR.elSm === null) ? null : 90 - AR.elSm; /* 镜头仰角 */
+  const curEl = (AR.elSm === null) ? null : AR.elSm; /* 已是镜头仰角 */
   if (curAz === null || !fresh) return { fresh: false, dAz: null, dEl: null, curAz: curAz, curEl: curEl };
   return { fresh: true, dAz: angDiff(curAz, t.az), dEl: curEl - t.elev, curAz: curAz, curEl: curEl };
 }
@@ -1960,6 +1970,9 @@ function arPaint() {
   /* 提示语：对准后转遮挡观察 */
   if (aligned) {
     $('arHint').textContent = '已对准：屏幕中心圆即卫星方向 —— 观察画面中央有无树木/楼房遮挡，此方向即天线应对准的方向。';
+  } else if (p.fresh && p.curEl < -55) {
+    /* 镜头朝下太多 = 还在用平放/魔杖姿势，此时方位虽不退化但引导手感很怪，直接纠正 */
+    $('arHint').textContent = '镜头几乎朝下：请把手机竖起来举在胸前（像拍照那样），用屏幕中心对准目标方向。';
   } else if (p.fresh) {
     $('arHint').textContent = '像拍照一样用镜头对准目标：按亮起的方向键转动手机，直到中心键变绿。';
   } else if (AR.fovReady) {

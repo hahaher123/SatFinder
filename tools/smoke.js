@@ -375,22 +375,38 @@ function lsAll(w) {
   assert(fovDbg.arFovReady === true && fovDbg.arFovX === 62 && fovDbg.arFovY === 45,
     'onArReady 视场角生效', fovDbg.arFovX + '×' + fovDbg.arFovY);
   /* 喂姿态：正对目标 -> 中心键变绿。
-     AR 用拍照姿势换算（镜头仰角 = 90° − 顶边仰角），
-     所以要让镜头对准目标仰角，顶边仰角要喂 90 − tgtEl。 */
+     AR 走「镜头轴」口径：onCompass(顶边az, 顶边elev, acc, 镜头az, 镜头elev)，
+     手机竖起拍照时顶边仰角≈90°，所以顶边那两参数喂 90−tgtEl 只是陪衬。 */
   const tgtAzM = dbgA.lastResult.azM, tgtEl = dbgA.lastResult.elev;
-  aw.SatNative.onCompass(tgtAzM, 90 - tgtEl, 3);
+  aw.SatNative.onCompass(tgtAzM, 90 - tgtEl, 3, tgtAzM, tgtEl);
   await flush(180);
   assert($a('arCenterTxt').textContent === '已对准', '正对目标：中心键显示已对准', $a('arCenterTxt').textContent);
   assert($a('arCenter').className.indexOf('ok') >= 0, '中心键变绿');
   assert($a('arKeyL').className.indexOf('on') < 0 && $a('arKeyR').className.indexOf('on') < 0,
     '已对准时左右方向键不亮');
   /* 偏右 10°、镜头仍对准目标仰角：目标在左 -> 左键亮 */
-  aw.SatNative.onCompass((tgtAzM + 10 + 360) % 360, 90 - tgtEl, 3);
+  aw.SatNative.onCompass((tgtAzM + 10 + 360) % 360, 90 - tgtEl, 3, (tgtAzM + 10 + 360) % 360, tgtEl);
   await flush(180);
   assert($a('arCenterTxt').textContent.indexOf('已对准') < 0, '偏 10° 后退出对准态', $a('arCenterTxt').textContent);
   assert($a('arKeyL').className.indexOf('on') >= 0, '目标在左：左键亮起');
   assert($a('arDeltaAz').textContent.indexOf('左') >= 0, '数值行提示向左', $a('arDeltaAz').textContent);
   assert($a('arSvg').querySelector('line') !== null, '叠加层画出了卫星标记');
+  /*
+   * ★ 回归 v1.4.1 真机 bug：拍照姿势下顶边近竖直、顶边方位在退化区乱翻。
+   * 这里喂「顶边方位 = 目标（看似对准）、镜头方位 = 目标+30」，
+   * 正确行为是以镜头为准判为偏左 30°，绝不能因为顶边对上了就判已对准。
+   */
+  aw.SatNative.onCompass(tgtAzM, 90 - tgtEl, 3, (tgtAzM + 30 + 360) % 360, tgtEl);
+  await flush(180);
+  assert($a('arCenterTxt').textContent.indexOf('已对准') < 0, '顶边对上但镜头偏 30°：不算对准（镜头口径优先）', $a('arCenterTxt').textContent);
+  assert($a('arKeyL').className.indexOf('on') >= 0, '以镜头方位为准：目标在左、左键亮');
+  /* 镜头几乎朝下（平放手机/魔杖姿势）：给出姿势纠正提示
+     （姿态有平滑滤波，需连续喂几帧才能收敛到阈值） */
+  for (let i = 0; i < 10; i++) {
+    aw.SatNative.onCompass(tgtAzM, 90 - tgtEl, 3, tgtAzM, -80);
+    await flush(80);
+  }
+  assert($a('arHint').textContent.indexOf('镜头几乎朝下') >= 0, '镜头朝下时提示竖机', $a('arHint').textContent.slice(0, 30));
   /* 数据断流：回退到等待提示且键全灭 */
   /* 返回键先关 AR */
   assert(aw.SatApp.onBack() === true, '返回键先关 AR');
