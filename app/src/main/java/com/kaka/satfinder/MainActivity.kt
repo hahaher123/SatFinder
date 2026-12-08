@@ -611,7 +611,27 @@ class MainActivity : AppCompatActivity() {
         val w2 = max(vw, vh * ph / pw)
         val h2 = max(vh, vw * pw / ph)
         m.postScale(w2 / vh, h2 / vw, cx, cy)
+        /* 预览朝向补偿：JS 叠加层按竖屏正立坐标系画，而 camera2 buffer 经上面
+         * 变换后相对真实世界转了 90°（一加 PKR110 / sensorOrientation=90 真机实测：
+         * 画面里房间景物顺时针躺 90°）。这里在【最终输出层】用 preRotate（左乘）
+         * 追加补偿角，默认 -90（Matrix 正角度=视觉顺时针，负=逆时针）让画面转正。
+         * 调试：往 app 专属目录写 sf_preview_rot.txt（内容如 -90 / 0 / 90 / 180）
+         * 可覆盖，便于真机快速试角度而不必重新编译。 */
+        val extra = previewRotExtra()
+        if (extra != 0f) m.preRotate(extra, cx, cy)
         camView.setTransform(m)
+        android.util.Log.d(TAG, "AR transform view=${vw}x$vh buf=${pw}x$ph extraRot=$extra")
+    }
+
+    /** 预览旋转补偿角（度）：优先读 getExternalFilesDir 下的调试文件，默认 -90 */
+    private fun previewRotExtra(): Float {
+        return try {
+            val f = java.io.File(getExternalFilesDir(null), "sf_preview_rot.txt")
+            if (f.exists()) {
+                val v = f.readText().trim().toFloatOrNull()
+                if (v != null && v >= -180f && v <= 180f) v else -90f
+            } else -90f
+        } catch (_: Exception) { -90f }
     }
 
     /** 选一个后置摄像头，返回 camId / 预览尺寸 / 竖屏显示视场角(fovX, fovY) */
@@ -794,7 +814,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         /** 需与 app/build.gradle 的 versionName 一致（tools/preflight.py 会校验）；设置页会读取显示 */
-        @JavascriptInterface fun version(): String = "1.5"
+        @JavascriptInterface fun version(): String = "1.5.1"
 
         /** 页面诊断日志 -> logcat（tag: SatFinder-JS） */
         @JavascriptInterface fun log(msg: String) {
