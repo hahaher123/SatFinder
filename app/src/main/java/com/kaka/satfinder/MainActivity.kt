@@ -602,36 +602,37 @@ class MainActivity : AppCompatActivity() {
         val size = previewSize ?: return
         val vw = camView.width.toFloat()
         val vh = camView.height.toFloat()
-        val pw = size.width.toFloat()   // 横向流宽
-        val ph = size.height.toFloat()  // 横向流高
+        val bw = size.width.toFloat()   // 横向流宽（buffer）
+        val bh = size.height.toFloat()  // 横向流高（buffer）
         val cx = vw / 2f
         val cy = vh / 2f
+        /* ★ 等比 cover（2026-12-08 修正变形）：
+         * 旧代码 postScale(w2/vh, h2/vw) 分母误用了 view 尺寸，导致一个方向缩到 ~0.56、
+         * 另一个放大到 ~2.16（差 3.9 倍），画面被拉伸变形。
+         * 正解：buffer 旋转 90° 后占 (bh, bw)，用【单一】scale 等比放大铺满 view：
+         *   scale = max(vw / bh, vh / bw)
+         * 旋转角由 sf_preview_rot.txt 覆盖（默认 90），真机可 adb push 角度当场试，免重编译。 */
+        val rot = previewRot()
+        /* 旋转 90/270 时 buffer 占位变成 (bh, bw)，否则仍是 (bw, bh)；
+           scale 公式随角度自适应，调试文件切角度时无需重新编译。 */
+        val quarter = (rot == 90f || rot == -90f || rot == 270f || rot == -270f)
+        val s = if (quarter) max(vw / bh, vh / bw) else max(vw / bw, vh / bh)
         val m = Matrix()
-        m.postRotate(90f, cx, cy)
-        val w2 = max(vw, vh * ph / pw)
-        val h2 = max(vh, vw * pw / ph)
-        m.postScale(w2 / vh, h2 / vw, cx, cy)
-        /* 预览朝向补偿：JS 叠加层按竖屏正立坐标系画，而 camera2 buffer 经上面
-         * 变换后相对真实世界转了 90°（一加 PKR110 / sensorOrientation=90 真机实测：
-         * 画面里房间景物顺时针躺 90°）。这里在【最终输出层】用 preRotate（左乘）
-         * 追加补偿角，默认 -90（Matrix 正角度=视觉顺时针，负=逆时针）让画面转正。
-         * 调试：往 app 专属目录写 sf_preview_rot.txt（内容如 -90 / 0 / 90 / 180）
-         * 可覆盖，便于真机快速试角度而不必重新编译。 */
-        val extra = previewRotExtra()
-        if (extra != 0f) m.preRotate(extra, cx, cy)
+        if (rot != 0f) m.postRotate(rot, cx, cy)
+        m.postScale(s, s, cx, cy)
         camView.setTransform(m)
-        android.util.Log.d(TAG, "AR transform view=${vw}x$vh buf=${pw}x$ph extraRot=$extra")
+        android.util.Log.d(TAG, "AR transform view=${vw}x$vh buf=${bw}x$bh scale=$s rot=$rot")
     }
 
-    /** 预览旋转补偿角（度）：优先读 getExternalFilesDir 下的调试文件，默认 -90 */
-    private fun previewRotExtra(): Float {
+    /** 预览旋转角（度）：优先读 getExternalFilesDir 下的调试文件，默认 90 */
+    private fun previewRot(): Float {
         return try {
             val f = java.io.File(getExternalFilesDir(null), "sf_preview_rot.txt")
             if (f.exists()) {
                 val v = f.readText().trim().toFloatOrNull()
-                if (v != null && v >= -180f && v <= 180f) v else -90f
-            } else -90f
-        } catch (_: Exception) { -90f }
+                if (v != null && v >= -180f && v <= 180f) v else 90f
+            } else 90f
+        } catch (_: Exception) { 90f }
     }
 
     /** 选一个后置摄像头，返回 camId / 预览尺寸 / 竖屏显示视场角(fovX, fovY) */
@@ -814,7 +815,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         /** 需与 app/build.gradle 的 versionName 一致（tools/preflight.py 会校验）；设置页会读取显示 */
-        @JavascriptInterface fun version(): String = "1.5.1"
+        @JavascriptInterface fun version(): String = "1.5.2"
 
         /** 页面诊断日志 -> logcat（tag: SatFinder-JS） */
         @JavascriptInterface fun log(msg: String) {
