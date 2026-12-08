@@ -60,6 +60,20 @@ main{padding:8px 12px 24px;max-width:560px;margin:0 auto}
   padding:12px;margin:10px 0;box-shadow:0 1px 3px rgba(16,24,40,.05);
 }
 .card h3{margin:0 0 10px;font-size:14px;color:var(--ink2);font-weight:600;letter-spacing:.4px}
+/* ---- 对星页「当前目标」摘要：整卡可点，去位置与卫星页修改 ---- */
+.aim-summary{cursor:pointer;border-left:4px solid var(--brand)}
+.aim-summary:active{background:#f4f8fd}
+.aim-summary.empty{border-left-color:#c6ced8}
+.aim-summary-main{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.aim-kicker{font-size:11px;color:var(--ink2);letter-spacing:1px}
+.aim-summary-main b{font-size:17px;line-height:1.3}
+.aim-meta{font-size:12px;color:var(--ink2)}
+.aim-summary-loc{
+  display:flex;justify-content:space-between;align-items:center;gap:10px;
+  margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);
+  font-size:12.5px;color:var(--ink2);
+}
+.aim-edit{color:var(--brand);white-space:nowrap;font-weight:600}
 .row{display:flex;justify-content:space-between;align-items:baseline;padding:7px 0;border-bottom:1px dashed var(--line)}
 .row:last-child{border-bottom:0}
 .row .k{color:var(--ink2);font-size:13px}

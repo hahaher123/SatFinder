@@ -29,6 +29,8 @@ const dom = new JSDOM(html, {
     /* 注意：jsdom 的 window.localStorage 是只读访问器，赋值会被静默忽略，
        所以不要注入 mock，直接用 jsdom 原生的（url 用 http:// 时可用，file:// 不可用）。 */
     win.navigator.vibrate = () => true;
+    /* jsdom 未实现 scrollTo（会往 virtualConsole 抛 not implemented），stub 掉 */
+    win.scrollTo = () => {};
     win.alert = (m) => errors.push('alert: ' + m);
     win.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 16);
     win.cancelAnimationFrame = (id) => clearTimeout(id);
@@ -60,6 +62,7 @@ function createExtraDom(sharedStore) {
       try { for (const k in sharedStore) w.localStorage.setItem(k, sharedStore[k]); } catch (e) {}
       w.navigator.geolocation = { watchPosition: () => 1, clearWatch: () => {} };
       w.navigator.vibrate = () => true;
+      w.scrollTo = () => {};
       w.alert = () => {};
       w.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 16);
       w.cancelAnimationFrame = (id) => clearTimeout(id);
@@ -83,6 +86,25 @@ function lsAll(w) {
   assert($('satSel').options.length > 0, '卫星下拉渲染', $('satSel').options.length + ' 项');
   assert($('rProv').options.length === 32, '省级下拉(31省+占位)', $('rProv').options.length + ' 项');
 
+  console.log('== 页面结构 v1.5（对星 / 位置与卫星）==');
+  assert(!$('pane-aim').classList.contains('hidden'), '默认落在对星页');
+  assert($('pane-setup').classList.contains('hidden'), '位置与卫星页默认隐藏');
+  assert(doc.querySelector('.tab[data-tab="aim"]').classList.contains('on'), '对星页签高亮');
+  const setupOrder = Array.from($('pane-setup').children).filter((e) => e.id).map((e) => e.id).join(',');
+  assert(setupOrder === 'gpsCard,satCard,regionCard', '合并页顺序：GPS → 卫星 → 行政区', setupOrder);
+  assert((JSON.parse(win.localStorage.getItem('satfinder.v1') || '{}') || {}).lastTab === 'aim',
+    'lastTab 归一化为 aim');
+  assert($('aimLoc').textContent.indexOf('手机 GPS') >= 0, '摘要显示位置来源', $('aimLoc').textContent);
+  $('aimSummary').dispatchEvent(new win.Event('click'));
+  await flush(20);
+  assert(!$('pane-setup').classList.contains('hidden') && $('pane-aim').classList.contains('hidden'),
+    '点摘要进入位置与卫星页');
+  assert((JSON.parse(win.localStorage.getItem('satfinder.v1') || '{}') || {}).lastTab === 'setup',
+    '页签选择写入持久化');
+  doc.querySelector('.tab[data-tab="aim"]').dispatchEvent(new win.Event('click'));
+  await flush(20);
+  assert(!$('pane-aim').classList.contains('hidden'), '点页签切回对星页');
+
   console.log('== GPS 定位（mock）==');
   assert($('gLat').textContent !== '--', 'GPS 文案写入', $('gLat').textContent + ' / ' + $('gLon').textContent);
   assert($('gpsChip').className.indexOf('live') >= 0 || $('gpsChip').textContent.indexOf('已定位') >= 0,
@@ -98,6 +120,8 @@ function lsAll(w) {
   await flush(30);
   assert(sel.value === String(idx), '下拉选中态保持', sel.value);
   const s = win.SATLIB.SATS[idx];
+  assert($('aimSat').textContent === s[1], '对星页摘要显示当前卫星', $('aimSat').textContent);
+  assert($('aimSatMeta').textContent.indexOf('92.2') >= 0, '摘要显示轨位/波段', $('aimSatMeta').textContent);
   console.log('       卫星=' + s[1] + ' @' + s[0]);
   assert(Math.abs(parseFloat($('aEl').textContent) - 37.51) < 0.05, '仰角', $('aEl').textContent);
   assert(Math.abs(parseFloat($('aAzM').textContent) - (215.02 + 7.56)) < 0.3, '方位角(磁北)', $('aAzM').textContent);
@@ -170,6 +194,18 @@ function lsAll(w) {
   await flush(20);
   assert($('rCoord').textContent.indexOf('海淀') >= 0, '区县坐标显示', $('rCoord').textContent);
   assert($('gLat').textContent.indexOf('39.9') >= 0, '位置切换到海淀区', $('gLat').textContent + ' ' + $('gLon').textContent);
+
+  console.log('== 行政区确认按钮 ==');
+  doc.querySelector('.tab[data-tab="setup"]').dispatchEvent(new win.Event('click'));
+  $('rDist').dispatchEvent(new win.Event('change'));
+  await flush(20);
+  assert(!$('pane-setup').classList.contains('hidden'),
+    '三级联动后仍停留设置页（不打断改选区县）');
+  $('btnUseRegion').dispatchEvent(new win.Event('click'));
+  await flush(20);
+  assert(!$('pane-aim').classList.contains('hidden') && $('pane-setup').classList.contains('hidden'),
+    '点「确认位置并回到对星」后切回对星页');
+  assert($('aimLoc').textContent.indexOf('海淀') >= 0, '对星页摘要同步为行政区位置', $('aimLoc').textContent);
 
   console.log('== 行政区搜索 ==');
   const rs = $('rSearch');
@@ -329,6 +365,7 @@ function lsAll(w) {
     beforeParse(w) {
       w.navigator.geolocation = { watchPosition: (ok) => { ok({ coords: { latitude: 39.9042, longitude: 116.4074, altitude: 50, accuracy: 8 } }); return 1; }, clearWatch: () => {} };
       w.navigator.vibrate = () => true;
+      w.scrollTo = () => {};
       w.alert = () => {};
       w.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 16);
       w.cancelAnimationFrame = (id) => clearTimeout(id);

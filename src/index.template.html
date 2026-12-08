@@ -21,16 +21,78 @@
 </header>
 
 <nav class="tabs">
-  <button class="tab on" data-tab="gps">GPS 定位</button>
-  <button class="tab" data-tab="region">行政区选择</button>
+  <button class="tab on" data-tab="aim">对星</button>
+  <button class="tab" data-tab="setup">位置与卫星</button>
 </nav>
 
 <main>
 
-  <!-- ========== 页签1：GPS 定位 ========== -->
-  <section class="pane" id="pane-gps">
+  <!-- ========== 页签1：对星（当前目标摘要 + 计算结果） ========== -->
+  <section class="pane" id="pane-aim">
+    <div class="card aim-summary empty" id="aimSummary" role="button" tabindex="0" aria-label="修改位置或卫星">
+      <div class="aim-summary-main">
+        <span class="aim-kicker">当前目标</span>
+        <b id="aimSat">请选择卫星</b>
+        <span class="aim-meta" id="aimSatMeta">在「位置与卫星」页选择</span>
+      </div>
+      <div class="aim-summary-loc">
+        <span id="aimLoc">尚未确定观测位置</span>
+        <span class="aim-edit">修改 ›</span>
+      </div>
+    </div>
+
+    <!-- ========== 计算结果（三视图，参考寻星精灵布局） ========== -->
     <div class="card">
-      <h3>手机 GPS 位置</h3>
+      <div class="sat-title" id="resTitle">请选择卫星<small id="resSub">--</small></div>
+      <div class="views">
+        <div class="view wide">
+          <svg id="vAz" viewBox="0 0 220 220" aria-label="方位角俯视图"></svg>
+          <div class="vrow"><span class="vcap" id="lblAz">方位角（磁北）</span><span class="vnum" id="aAzM">--</span></div>
+          <div class="vsub" id="aAzT">真北 --</div>
+          <div class="vsub" id="azLeg">蓝针 = 目标方位</div>
+        </div>
+        <div class="view">
+          <svg id="vEl" viewBox="0 0 220 170" aria-label="仰角立面图"></svg>
+          <div class="vrow"><span class="vcap">仰角</span><span class="vnum" id="aEl">--</span></div>
+          <div class="vsub" id="elLeg">实线 = 目标仰角</div>
+        </div>
+        <div class="view">
+          <svg id="vSk" viewBox="0 0 220 170" aria-label="极化角顶视图"></svg>
+          <div class="vrow"><span class="vcap">极化角</span><span class="vnum" id="aSk">--</span></div>
+          <div class="vsub" id="skSub">极化面相对本地铅垂线（±90°）</div>
+        </div>
+      </div>
+      <div class="meta" id="resMeta">等待位置信息…</div>
+      <div id="resWarn"></div>
+
+      <!-- 实时姿态：手机罗盘/加速度传感器 -->
+      <div class="live" id="liveBox">
+        <div class="live-line">
+          <span class="k">当前朝向<em id="liveAzMode">磁北</em></span>
+          <span class="v" id="liveAz">--</span>
+        </div>
+        <div class="live-line">
+          <span class="k">当前仰角<em>手机顶边抬起角</em></span>
+          <span class="v" id="liveEl">--</span>
+        </div>
+        <div class="btns">
+          <button class="btn" id="btnHdg">开启实时方向</button>
+          <button class="btn" id="btnHdgStop">停止</button>
+        </div>
+        <div class="hint" id="liveHint">开启后三视图中的红色指针即为手机当前朝向。</div>
+      </div>
+
+      <div class="btns">
+        <button class="btn primary big" id="btnAim">开始对星 · 罗盘</button>
+        <button class="btn big" id="btnAr" hidden>AR 实景对星</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== 页签2：位置与卫星（按现场操作顺序） ========== -->
+  <section class="pane hidden" id="pane-setup">
+    <div class="card" id="gpsCard">
+      <h3>1 · 手机 GPS 位置</h3>
       <div class="coord">
         <div><span class="k">纬度</span><span class="v" id="gLat">--</span></div>
         <div><span class="k">经度</span><span class="v" id="gLon">--</span></div>
@@ -54,94 +116,44 @@
         <div class="btns"><button class="btn" id="btnManual">使用此坐标</button></div>
       </details>
     </div>
-  </section>
 
-  <!-- ========== 页签2：行政区联动 ========== -->
-  <section class="pane hidden" id="pane-region">
-    <div class="card">
-      <h3>行政区选择（省 / 市 / 区县）</h3>
+    <div class="card" id="satCard">
+      <h3>2 · 选择卫星</h3>
+      <div class="selwrap">
+        <select id="satSel" aria-label="选择卫星"></select>
+        <button class="starbtn" id="btnStar" title="收藏/取消收藏">☆</button>
+      </div>
+      <input type="search" id="sSearch" placeholder="按名称或轨位过滤下拉列表，如 中星9C / 92.2">
+      <div class="chips" style="margin-top:8px">
+        <button id="btnSatAdd">＋ 新增卫星</button>
+        <button id="btnSatEdit" disabled>✎ 编辑所选</button>
+      </div>
+      <div class="chips">
+        <button data-f="cn" class="on">覆盖中国</button>
+        <button data-f="vis">本地可见</button>
+        <button data-f="fav">★ 收藏</button>
+        <button data-f="all">全部</button>
+      </div>
+      <div class="hint" id="satCnt">--</div>
+      <div class="chips pol">
+        <span class="chiplbl">接收极化</span>
+        <button data-p="v" class="on">垂直 (V)</button>
+        <button data-p="h">水平 (H)</button>
+      </div>
+    </div>
+
+    <div class="card" id="regionCard">
+      <h3>3 · 行政区定位</h3>
+      <div class="hint" style="margin:0 0 10px">没有 GPS 信号时，用行政区中心点作为替代观测位置；选好后点下方按钮确认并回到对星页。</div>
       <input type="search" id="rSearch" placeholder="搜索市或区县名，如「海淀」">
       <div id="rSearchList" class="list hidden" style="margin-top:8px;max-height:200px"></div>
       <div class="selrow"><select id="rProv"><option value="">— 选择省 / 直辖市 —</option></select></div>
       <div class="selrow"><select id="rCity"><option value="">— 选择城市 —</option></select></div>
       <div class="selrow"><select id="rDist"><option value="">— 选择区县 —</option></select></div>
       <div class="hint" id="rCoord">尚未选择</div>
-      <div class="btns"><button class="btn primary" id="btnUseRegion">使用该位置</button></div>
+      <div class="btns"><button class="btn primary" id="btnUseRegion">确认位置并回到对星</button></div>
     </div>
   </section>
-
-  <!-- ========== 卫星选择（下拉菜单） ========== -->
-  <div class="card">
-    <h3>选择卫星</h3>
-    <div class="selwrap">
-      <select id="satSel" aria-label="选择卫星"></select>
-      <button class="starbtn" id="btnStar" title="收藏/取消收藏">☆</button>
-    </div>
-    <input type="search" id="sSearch" placeholder="按名称或轨位过滤下拉列表，如 中星9C / 92.2">
-    <div class="chips" style="margin-top:8px">
-      <button id="btnSatAdd">＋ 新增卫星</button>
-      <button id="btnSatEdit" disabled>✎ 编辑所选</button>
-    </div>
-    <div class="chips">
-      <button data-f="cn" class="on">覆盖中国</button>
-      <button data-f="vis">本地可见</button>
-      <button data-f="fav">★ 收藏</button>
-      <button data-f="all">全部</button>
-    </div>
-    <div class="hint" id="satCnt">--</div>
-    <div class="chips pol">
-      <span class="chiplbl">接收极化</span>
-      <button data-p="v" class="on">垂直 (V)</button>
-      <button data-p="h">水平 (H)</button>
-    </div>
-  </div>
-
-  <!-- ========== 计算结果（三视图，参考寻星精灵布局） ========== -->
-  <div class="card">
-    <div class="sat-title" id="resTitle">请选择卫星<small id="resSub">--</small></div>
-    <div class="views">
-      <div class="view wide">
-        <svg id="vAz" viewBox="0 0 220 220" aria-label="方位角俯视图"></svg>
-        <div class="vrow"><span class="vcap" id="lblAz">方位角（磁北）</span><span class="vnum" id="aAzM">--</span></div>
-        <div class="vsub" id="aAzT">真北 --</div>
-        <div class="vsub" id="azLeg">蓝针 = 目标方位</div>
-      </div>
-      <div class="view">
-        <svg id="vEl" viewBox="0 0 220 170" aria-label="仰角立面图"></svg>
-        <div class="vrow"><span class="vcap">仰角</span><span class="vnum" id="aEl">--</span></div>
-        <div class="vsub" id="elLeg">实线 = 目标仰角</div>
-      </div>
-      <div class="view">
-        <svg id="vSk" viewBox="0 0 220 170" aria-label="极化角顶视图"></svg>
-        <div class="vrow"><span class="vcap">极化角</span><span class="vnum" id="aSk">--</span></div>
-        <div class="vsub" id="skSub">极化面相对本地铅垂线（±90°）</div>
-      </div>
-    </div>
-    <div class="meta" id="resMeta">等待位置信息…</div>
-    <div id="resWarn"></div>
-
-    <!-- 实时姿态：手机罗盘/加速度传感器 -->
-    <div class="live" id="liveBox">
-      <div class="live-line">
-        <span class="k">当前朝向<em id="liveAzMode">磁北</em></span>
-        <span class="v" id="liveAz">--</span>
-      </div>
-      <div class="live-line">
-        <span class="k">当前仰角<em>手机顶边抬起角</em></span>
-        <span class="v" id="liveEl">--</span>
-      </div>
-      <div class="btns">
-        <button class="btn" id="btnHdg">开启实时方向</button>
-        <button class="btn" id="btnHdgStop">停止</button>
-      </div>
-      <div class="hint" id="liveHint">开启后三视图中的红色指针即为手机当前朝向。</div>
-    </div>
-
-    <div class="btns">
-      <button class="btn primary big" id="btnAim">开始对星 · 罗盘</button>
-      <button class="btn big" id="btnAr" hidden>AR 实景对星</button>
-    </div>
-  </div>
 
   <div class="footer">
     方位角以磁北为基准时，可直接用普通指南针（手机罗盘）对准。<br>

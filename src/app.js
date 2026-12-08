@@ -12,7 +12,7 @@ const $ = function (id) { return document.getElementById(id); };
 const DEFAULT_CFG = {
   azMode: 'mag', declMode: 'wmm', manualDecl: 0, tol: 1,
   keep: true, sound: true, vib: true, smooth: 0.25, sensor: true,
-  lastTab: 'gps', lastSat: null, fav: [], pol: 'v',
+  lastTab: 'aim', lastSat: null, fav: [], pol: 'v',
   /* 自定义卫星与内置星改名（用户数据，「恢复默认设置」不清除） */
   customSats: [], satOverrides: {},
   region: { p: '', c: '', d: '' }
@@ -228,20 +228,48 @@ function gpsChip(text, cls) {
   c.textContent = text; c.className = 'chip ' + (cls || 'idle');
 }
 
-/* ---------------- 页签 ---------------- */
+/* ---------------- 页签 ----------------
+ * 两页：aim=对星（结果 + 当前目标摘要）、setup=位置与卫星（GPS / 卫星 / 行政区）。
+ * 旧版存的是 gps / region，这里做一次性归一化，避免老用户升级后停在不存在的页签上。 */
+const TABS = ['aim', 'setup'];
+function normTab(t) {
+  if (t === 'gps') return 'aim';
+  if (t === 'region') return 'setup';
+  return TABS.indexOf(t) >= 0 ? t : 'aim';
+}
 function showTab(t) {
-  cfg.lastTab = t; save();
-  ['gps', 'region'].forEach(function (k) {
-    $('pane-' + k).className = 'pane' + (k === t ? '' : ' hidden');
-    document.querySelectorAll('.tab').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === t); });
+  const cur = normTab(t);
+  cfg.lastTab = cur; save();
+  TABS.forEach(function (k) {
+    $('pane-' + k).className = 'pane' + (k === cur ? '' : ' hidden');
   });
+  document.querySelectorAll('.tab').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === cur); });
+  /* 两页高度差很多，切页后回到顶部，避免落在上一页卡片的中段 */
+  try { window.scrollTo(0, 0); } catch (e) {}
 }
 document.querySelectorAll('.tab').forEach(function (b) {
   b.onclick = function () { showTab(b.dataset.tab); };
 });
 
 /* ---------------- 位置 UI ---------------- */
+/* 对星页顶部摘要：一眼看清「当前用哪颗星、哪个位置算出来的」，点一下去改。
+   合并前结果页不带这些信息，用户改完位置切回来常不确定结果是否已刷新。 */
+function renderAimSummary() {
+  if (!$('aimSummary')) return;
+  const hasSat = satIdx >= 0;
+  $('aimSat').textContent = hasSat ? ALL[satIdx][1] : '请选择卫星';
+  $('aimSatMeta').textContent = hasSat
+    ? ALL[satIdx][0].toFixed(1) + '°E · ' + ALL[satIdx][4] : '在「位置与卫星」页选择';
+  if (loc.lat === null) $('aimLoc').textContent = '尚未确定观测位置';
+  else {
+    const src = loc.src === 'gps' ? '手机 GPS'
+      : (loc.src === 'region' ? (loc.label || '行政区') : '手动坐标');
+    $('aimLoc').textContent = src + ' · ' + fmtLat(loc.lat) + ' / ' + fmtLon(loc.lon);
+  }
+  $('aimSummary').classList.toggle('empty', !hasSat || loc.lat === null);
+}
 function setLocUI() {
+  renderAimSummary();
   if (loc.lat === null) return;
   $('gLat').textContent = fmtLat(loc.lat);
   $('gLon').textContent = fmtLon(loc.lon);
@@ -411,7 +439,7 @@ $('btnStar').addEventListener('click', function () {
 function selectSat(i) {
   satIdx = i; cfg.lastSat = satKey(ALL[i]); save();
   $('satSel').value = String(i);
-  fillSatSelect(); renderResult();
+  fillSatSelect(); renderResult(); renderAimSummary();
 }
 
 /* ---------------- 卫星新增 / 编辑 ----------------
@@ -785,7 +813,7 @@ function renderResult() {
 }
 function pad(n) { return n < 10 ? '0' + n : '' + n; }
 function renderAll() {
-  fillSatSelect(); renderResult(); updateSettingInfo();
+  fillSatSelect(); renderResult(); updateSettingInfo(); renderAimSummary();
   /* 设置页「数据结构」一行：原来没有任何代码写过它，永远停在 "--" */
   if ($('setSatCnt')) $('setSatCnt').textContent = ALL.length + ' 颗（含自定义 ' + (cfg.customSats || []).length + ' 颗）';
   syncPolBtns();
@@ -1175,6 +1203,12 @@ function updateSettingInfo() {
 
 /* ---------------- 事件绑定 ---------------- */
 function bindUI() {
+  /* 对星页摘要 = 修改入口；比单独放一个「修改」按钮更不易误触，整张卡都可点 */
+  const goSetup = function () { showTab('setup'); };
+  $('aimSummary').addEventListener('click', goSetup);
+  $('aimSummary').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goSetup(); }
+  });
   $('btnGps').onclick = function () { Src.startGps(); gpsChip('定位中…', 'idle'); setTabHint(); };
   $('btnHdg').onclick = function () { startHeading(); };
   $('btnHdgStop').onclick = function () { stopHeading(); };
@@ -1187,11 +1221,18 @@ function bindUI() {
     if (!isFinite(la) || !isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) { alert('请填写正确的纬度(-90~90)、经度(-180~180)'); return; }
     loc = { lat: la, lon: lo, alt: 0, acc: null, provider: '', ts: Date.now(), src: 'manual', label: '手动坐标' };
     setLocUI(); saveLoc(); renderAll();
+    showTab('aim'); /* 手动输入是一次性确认动作，直接回结果页看算出的角度 */
   };
   $('rProv').onchange = function () { cfg.region.c = ''; cfg.region.d = ''; cfg.region.p = this.value; save(); fillCity(); };
   $('rCity').onchange = function () { cfg.region.d = ''; cfg.region.c = this.value; save(); fillDist(); };
   $('rDist').onchange = function () { cfg.region.d = this.value; save(); pickRegionNode(REGIONS.get(this.value)); useRegion(); };
-  $('btnUseRegion').onclick = useRegion;
+  /* 只有显式点「确认」才回对星页：三级联动的 onchange 也调 useRegion()，
+     若在那里跳页，用户刚选完区县就被弹走，没法回头改选。 */
+  $('btnUseRegion').onclick = function () {
+    useRegion();
+    showTab('aim');
+    Src.toast('已使用「' + ($('btnUseRegion').dataset.nm || '行政区') + '」位置');
+  };
   $('rSearch').addEventListener('input', function (e) {
     const kw = e.target.value.trim(), box = $('rSearchList');
     if (!kw) { box.classList.add('hidden'); return; }
@@ -1306,10 +1347,11 @@ function boot() {
     $('btnAr').hidden = false; /* AR 依赖原生相机，网页版隐藏 */
   }
   renderAll();
-  /* 恢复页签 */
-  if (cfg.lastTab === 'region') showTab('region');
-  /* 打开即定位：只要不是停在行政区页，就主动要一次位置 */
-  if (cfg.lastTab !== 'region') Src.startGps();
+  /* 恢复页签：旧版 gps/region 由 normTab 迁移到 aim/setup */
+  const bootTab = normTab(cfg.lastTab);
+  showTab(bootTab);
+  /* 默认落在对星页并主动定位；用户上次若在「位置与卫星」页，尊重页签选择 */
+  if (bootTab === 'aim') Src.startGps();
   /* 现场诊断：把启动态写进 logcat（adb logcat -s SatFinder-JS 可见） */
   bridgeLog('boot native=' + Src.isNative + ' lastTab=' + cfg.lastTab + ' locSrc=' + loc.src +
             ' sensor=' + cfg.sensor + ' lastSat=' + cfg.lastSat + '->satIdx=' + satIdx +

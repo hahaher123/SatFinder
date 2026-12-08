@@ -70,6 +70,20 @@ main{padding:8px 12px 24px;max-width:560px;margin:0 auto}
   padding:12px;margin:10px 0;box-shadow:0 1px 3px rgba(16,24,40,.05);
 }
 .card h3{margin:0 0 10px;font-size:14px;color:var(--ink2);font-weight:600;letter-spacing:.4px}
+/* ---- 对星页「当前目标」摘要：整卡可点，去位置与卫星页修改 ---- */
+.aim-summary{cursor:pointer;border-left:4px solid var(--brand)}
+.aim-summary:active{background:#f4f8fd}
+.aim-summary.empty{border-left-color:#c6ced8}
+.aim-summary-main{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.aim-kicker{font-size:11px;color:var(--ink2);letter-spacing:1px}
+.aim-summary-main b{font-size:17px;line-height:1.3}
+.aim-meta{font-size:12px;color:var(--ink2)}
+.aim-summary-loc{
+  display:flex;justify-content:space-between;align-items:center;gap:10px;
+  margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);
+  font-size:12.5px;color:var(--ink2);
+}
+.aim-edit{color:var(--brand);white-space:nowrap;font-weight:600}
 .row{display:flex;justify-content:space-between;align-items:baseline;padding:7px 0;border-bottom:1px dashed var(--line)}
 .row:last-child{border-bottom:0}
 .row .k{color:var(--ink2);font-size:13px}
@@ -282,16 +296,78 @@ body.ar-on > :not(#arView){visibility:hidden}
 </header>
 
 <nav class="tabs">
-  <button class="tab on" data-tab="gps">GPS 定位</button>
-  <button class="tab" data-tab="region">行政区选择</button>
+  <button class="tab on" data-tab="aim">对星</button>
+  <button class="tab" data-tab="setup">位置与卫星</button>
 </nav>
 
 <main>
 
-  <!-- ========== 页签1：GPS 定位 ========== -->
-  <section class="pane" id="pane-gps">
+  <!-- ========== 页签1：对星（当前目标摘要 + 计算结果） ========== -->
+  <section class="pane" id="pane-aim">
+    <div class="card aim-summary empty" id="aimSummary" role="button" tabindex="0" aria-label="修改位置或卫星">
+      <div class="aim-summary-main">
+        <span class="aim-kicker">当前目标</span>
+        <b id="aimSat">请选择卫星</b>
+        <span class="aim-meta" id="aimSatMeta">在「位置与卫星」页选择</span>
+      </div>
+      <div class="aim-summary-loc">
+        <span id="aimLoc">尚未确定观测位置</span>
+        <span class="aim-edit">修改 ›</span>
+      </div>
+    </div>
+
+    <!-- ========== 计算结果（三视图，参考寻星精灵布局） ========== -->
     <div class="card">
-      <h3>手机 GPS 位置</h3>
+      <div class="sat-title" id="resTitle">请选择卫星<small id="resSub">--</small></div>
+      <div class="views">
+        <div class="view wide">
+          <svg id="vAz" viewBox="0 0 220 220" aria-label="方位角俯视图"></svg>
+          <div class="vrow"><span class="vcap" id="lblAz">方位角（磁北）</span><span class="vnum" id="aAzM">--</span></div>
+          <div class="vsub" id="aAzT">真北 --</div>
+          <div class="vsub" id="azLeg">蓝针 = 目标方位</div>
+        </div>
+        <div class="view">
+          <svg id="vEl" viewBox="0 0 220 170" aria-label="仰角立面图"></svg>
+          <div class="vrow"><span class="vcap">仰角</span><span class="vnum" id="aEl">--</span></div>
+          <div class="vsub" id="elLeg">实线 = 目标仰角</div>
+        </div>
+        <div class="view">
+          <svg id="vSk" viewBox="0 0 220 170" aria-label="极化角顶视图"></svg>
+          <div class="vrow"><span class="vcap">极化角</span><span class="vnum" id="aSk">--</span></div>
+          <div class="vsub" id="skSub">极化面相对本地铅垂线（±90°）</div>
+        </div>
+      </div>
+      <div class="meta" id="resMeta">等待位置信息…</div>
+      <div id="resWarn"></div>
+
+      <!-- 实时姿态：手机罗盘/加速度传感器 -->
+      <div class="live" id="liveBox">
+        <div class="live-line">
+          <span class="k">当前朝向<em id="liveAzMode">磁北</em></span>
+          <span class="v" id="liveAz">--</span>
+        </div>
+        <div class="live-line">
+          <span class="k">当前仰角<em>手机顶边抬起角</em></span>
+          <span class="v" id="liveEl">--</span>
+        </div>
+        <div class="btns">
+          <button class="btn" id="btnHdg">开启实时方向</button>
+          <button class="btn" id="btnHdgStop">停止</button>
+        </div>
+        <div class="hint" id="liveHint">开启后三视图中的红色指针即为手机当前朝向。</div>
+      </div>
+
+      <div class="btns">
+        <button class="btn primary big" id="btnAim">开始对星 · 罗盘</button>
+        <button class="btn big" id="btnAr" hidden>AR 实景对星</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== 页签2：位置与卫星（按现场操作顺序） ========== -->
+  <section class="pane hidden" id="pane-setup">
+    <div class="card" id="gpsCard">
+      <h3>1 · 手机 GPS 位置</h3>
       <div class="coord">
         <div><span class="k">纬度</span><span class="v" id="gLat">--</span></div>
         <div><span class="k">经度</span><span class="v" id="gLon">--</span></div>
@@ -315,94 +391,44 @@ body.ar-on > :not(#arView){visibility:hidden}
         <div class="btns"><button class="btn" id="btnManual">使用此坐标</button></div>
       </details>
     </div>
-  </section>
 
-  <!-- ========== 页签2：行政区联动 ========== -->
-  <section class="pane hidden" id="pane-region">
-    <div class="card">
-      <h3>行政区选择（省 / 市 / 区县）</h3>
+    <div class="card" id="satCard">
+      <h3>2 · 选择卫星</h3>
+      <div class="selwrap">
+        <select id="satSel" aria-label="选择卫星"></select>
+        <button class="starbtn" id="btnStar" title="收藏/取消收藏">☆</button>
+      </div>
+      <input type="search" id="sSearch" placeholder="按名称或轨位过滤下拉列表，如 中星9C / 92.2">
+      <div class="chips" style="margin-top:8px">
+        <button id="btnSatAdd">＋ 新增卫星</button>
+        <button id="btnSatEdit" disabled>✎ 编辑所选</button>
+      </div>
+      <div class="chips">
+        <button data-f="cn" class="on">覆盖中国</button>
+        <button data-f="vis">本地可见</button>
+        <button data-f="fav">★ 收藏</button>
+        <button data-f="all">全部</button>
+      </div>
+      <div class="hint" id="satCnt">--</div>
+      <div class="chips pol">
+        <span class="chiplbl">接收极化</span>
+        <button data-p="v" class="on">垂直 (V)</button>
+        <button data-p="h">水平 (H)</button>
+      </div>
+    </div>
+
+    <div class="card" id="regionCard">
+      <h3>3 · 行政区定位</h3>
+      <div class="hint" style="margin:0 0 10px">没有 GPS 信号时，用行政区中心点作为替代观测位置；选好后点下方按钮确认并回到对星页。</div>
       <input type="search" id="rSearch" placeholder="搜索市或区县名，如「海淀」">
       <div id="rSearchList" class="list hidden" style="margin-top:8px;max-height:200px"></div>
       <div class="selrow"><select id="rProv"><option value="">— 选择省 / 直辖市 —</option></select></div>
       <div class="selrow"><select id="rCity"><option value="">— 选择城市 —</option></select></div>
       <div class="selrow"><select id="rDist"><option value="">— 选择区县 —</option></select></div>
       <div class="hint" id="rCoord">尚未选择</div>
-      <div class="btns"><button class="btn primary" id="btnUseRegion">使用该位置</button></div>
+      <div class="btns"><button class="btn primary" id="btnUseRegion">确认位置并回到对星</button></div>
     </div>
   </section>
-
-  <!-- ========== 卫星选择（下拉菜单） ========== -->
-  <div class="card">
-    <h3>选择卫星</h3>
-    <div class="selwrap">
-      <select id="satSel" aria-label="选择卫星"></select>
-      <button class="starbtn" id="btnStar" title="收藏/取消收藏">☆</button>
-    </div>
-    <input type="search" id="sSearch" placeholder="按名称或轨位过滤下拉列表，如 中星9C / 92.2">
-    <div class="chips" style="margin-top:8px">
-      <button id="btnSatAdd">＋ 新增卫星</button>
-      <button id="btnSatEdit" disabled>✎ 编辑所选</button>
-    </div>
-    <div class="chips">
-      <button data-f="cn" class="on">覆盖中国</button>
-      <button data-f="vis">本地可见</button>
-      <button data-f="fav">★ 收藏</button>
-      <button data-f="all">全部</button>
-    </div>
-    <div class="hint" id="satCnt">--</div>
-    <div class="chips pol">
-      <span class="chiplbl">接收极化</span>
-      <button data-p="v" class="on">垂直 (V)</button>
-      <button data-p="h">水平 (H)</button>
-    </div>
-  </div>
-
-  <!-- ========== 计算结果（三视图，参考寻星精灵布局） ========== -->
-  <div class="card">
-    <div class="sat-title" id="resTitle">请选择卫星<small id="resSub">--</small></div>
-    <div class="views">
-      <div class="view wide">
-        <svg id="vAz" viewBox="0 0 220 220" aria-label="方位角俯视图"></svg>
-        <div class="vrow"><span class="vcap" id="lblAz">方位角（磁北）</span><span class="vnum" id="aAzM">--</span></div>
-        <div class="vsub" id="aAzT">真北 --</div>
-        <div class="vsub" id="azLeg">蓝针 = 目标方位</div>
-      </div>
-      <div class="view">
-        <svg id="vEl" viewBox="0 0 220 170" aria-label="仰角立面图"></svg>
-        <div class="vrow"><span class="vcap">仰角</span><span class="vnum" id="aEl">--</span></div>
-        <div class="vsub" id="elLeg">实线 = 目标仰角</div>
-      </div>
-      <div class="view">
-        <svg id="vSk" viewBox="0 0 220 170" aria-label="极化角顶视图"></svg>
-        <div class="vrow"><span class="vcap">极化角</span><span class="vnum" id="aSk">--</span></div>
-        <div class="vsub" id="skSub">极化面相对本地铅垂线（±90°）</div>
-      </div>
-    </div>
-    <div class="meta" id="resMeta">等待位置信息…</div>
-    <div id="resWarn"></div>
-
-    <!-- 实时姿态：手机罗盘/加速度传感器 -->
-    <div class="live" id="liveBox">
-      <div class="live-line">
-        <span class="k">当前朝向<em id="liveAzMode">磁北</em></span>
-        <span class="v" id="liveAz">--</span>
-      </div>
-      <div class="live-line">
-        <span class="k">当前仰角<em>手机顶边抬起角</em></span>
-        <span class="v" id="liveEl">--</span>
-      </div>
-      <div class="btns">
-        <button class="btn" id="btnHdg">开启实时方向</button>
-        <button class="btn" id="btnHdgStop">停止</button>
-      </div>
-      <div class="hint" id="liveHint">开启后三视图中的红色指针即为手机当前朝向。</div>
-    </div>
-
-    <div class="btns">
-      <button class="btn primary big" id="btnAim">开始对星 · 罗盘</button>
-      <button class="btn big" id="btnAr" hidden>AR 实景对星</button>
-    </div>
-  </div>
 
   <div class="footer">
     方位角以磁北为基准时，可直接用普通指南针（手机罗盘）对准。<br>
@@ -933,7 +959,7 @@ const $ = function (id) { return document.getElementById(id); };
 const DEFAULT_CFG = {
   azMode: 'mag', declMode: 'wmm', manualDecl: 0, tol: 1,
   keep: true, sound: true, vib: true, smooth: 0.25, sensor: true,
-  lastTab: 'gps', lastSat: null, fav: [], pol: 'v',
+  lastTab: 'aim', lastSat: null, fav: [], pol: 'v',
   /* 自定义卫星与内置星改名（用户数据，「恢复默认设置」不清除） */
   customSats: [], satOverrides: {},
   region: { p: '', c: '', d: '' }
@@ -1149,20 +1175,48 @@ function gpsChip(text, cls) {
   c.textContent = text; c.className = 'chip ' + (cls || 'idle');
 }
 
-/* ---------------- 页签 ---------------- */
+/* ---------------- 页签 ----------------
+ * 两页：aim=对星（结果 + 当前目标摘要）、setup=位置与卫星（GPS / 卫星 / 行政区）。
+ * 旧版存的是 gps / region，这里做一次性归一化，避免老用户升级后停在不存在的页签上。 */
+const TABS = ['aim', 'setup'];
+function normTab(t) {
+  if (t === 'gps') return 'aim';
+  if (t === 'region') return 'setup';
+  return TABS.indexOf(t) >= 0 ? t : 'aim';
+}
 function showTab(t) {
-  cfg.lastTab = t; save();
-  ['gps', 'region'].forEach(function (k) {
-    $('pane-' + k).className = 'pane' + (k === t ? '' : ' hidden');
-    document.querySelectorAll('.tab').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === t); });
+  const cur = normTab(t);
+  cfg.lastTab = cur; save();
+  TABS.forEach(function (k) {
+    $('pane-' + k).className = 'pane' + (k === cur ? '' : ' hidden');
   });
+  document.querySelectorAll('.tab').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === cur); });
+  /* 两页高度差很多，切页后回到顶部，避免落在上一页卡片的中段 */
+  try { window.scrollTo(0, 0); } catch (e) {}
 }
 document.querySelectorAll('.tab').forEach(function (b) {
   b.onclick = function () { showTab(b.dataset.tab); };
 });
 
 /* ---------------- 位置 UI ---------------- */
+/* 对星页顶部摘要：一眼看清「当前用哪颗星、哪个位置算出来的」，点一下去改。
+   合并前结果页不带这些信息，用户改完位置切回来常不确定结果是否已刷新。 */
+function renderAimSummary() {
+  if (!$('aimSummary')) return;
+  const hasSat = satIdx >= 0;
+  $('aimSat').textContent = hasSat ? ALL[satIdx][1] : '请选择卫星';
+  $('aimSatMeta').textContent = hasSat
+    ? ALL[satIdx][0].toFixed(1) + '°E · ' + ALL[satIdx][4] : '在「位置与卫星」页选择';
+  if (loc.lat === null) $('aimLoc').textContent = '尚未确定观测位置';
+  else {
+    const src = loc.src === 'gps' ? '手机 GPS'
+      : (loc.src === 'region' ? (loc.label || '行政区') : '手动坐标');
+    $('aimLoc').textContent = src + ' · ' + fmtLat(loc.lat) + ' / ' + fmtLon(loc.lon);
+  }
+  $('aimSummary').classList.toggle('empty', !hasSat || loc.lat === null);
+}
 function setLocUI() {
+  renderAimSummary();
   if (loc.lat === null) return;
   $('gLat').textContent = fmtLat(loc.lat);
   $('gLon').textContent = fmtLon(loc.lon);
@@ -1332,7 +1386,7 @@ $('btnStar').addEventListener('click', function () {
 function selectSat(i) {
   satIdx = i; cfg.lastSat = satKey(ALL[i]); save();
   $('satSel').value = String(i);
-  fillSatSelect(); renderResult();
+  fillSatSelect(); renderResult(); renderAimSummary();
 }
 
 /* ---------------- 卫星新增 / 编辑 ----------------
@@ -1706,7 +1760,7 @@ function renderResult() {
 }
 function pad(n) { return n < 10 ? '0' + n : '' + n; }
 function renderAll() {
-  fillSatSelect(); renderResult(); updateSettingInfo();
+  fillSatSelect(); renderResult(); updateSettingInfo(); renderAimSummary();
   /* 设置页「数据结构」一行：原来没有任何代码写过它，永远停在 "--" */
   if ($('setSatCnt')) $('setSatCnt').textContent = ALL.length + ' 颗（含自定义 ' + (cfg.customSats || []).length + ' 颗）';
   syncPolBtns();
@@ -2096,6 +2150,12 @@ function updateSettingInfo() {
 
 /* ---------------- 事件绑定 ---------------- */
 function bindUI() {
+  /* 对星页摘要 = 修改入口；比单独放一个「修改」按钮更不易误触，整张卡都可点 */
+  const goSetup = function () { showTab('setup'); };
+  $('aimSummary').addEventListener('click', goSetup);
+  $('aimSummary').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goSetup(); }
+  });
   $('btnGps').onclick = function () { Src.startGps(); gpsChip('定位中…', 'idle'); setTabHint(); };
   $('btnHdg').onclick = function () { startHeading(); };
   $('btnHdgStop').onclick = function () { stopHeading(); };
@@ -2108,11 +2168,18 @@ function bindUI() {
     if (!isFinite(la) || !isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) { alert('请填写正确的纬度(-90~90)、经度(-180~180)'); return; }
     loc = { lat: la, lon: lo, alt: 0, acc: null, provider: '', ts: Date.now(), src: 'manual', label: '手动坐标' };
     setLocUI(); saveLoc(); renderAll();
+    showTab('aim'); /* 手动输入是一次性确认动作，直接回结果页看算出的角度 */
   };
   $('rProv').onchange = function () { cfg.region.c = ''; cfg.region.d = ''; cfg.region.p = this.value; save(); fillCity(); };
   $('rCity').onchange = function () { cfg.region.d = ''; cfg.region.c = this.value; save(); fillDist(); };
   $('rDist').onchange = function () { cfg.region.d = this.value; save(); pickRegionNode(REGIONS.get(this.value)); useRegion(); };
-  $('btnUseRegion').onclick = useRegion;
+  /* 只有显式点「确认」才回对星页：三级联动的 onchange 也调 useRegion()，
+     若在那里跳页，用户刚选完区县就被弹走，没法回头改选。 */
+  $('btnUseRegion').onclick = function () {
+    useRegion();
+    showTab('aim');
+    Src.toast('已使用「' + ($('btnUseRegion').dataset.nm || '行政区') + '」位置');
+  };
   $('rSearch').addEventListener('input', function (e) {
     const kw = e.target.value.trim(), box = $('rSearchList');
     if (!kw) { box.classList.add('hidden'); return; }
@@ -2227,10 +2294,11 @@ function boot() {
     $('btnAr').hidden = false; /* AR 依赖原生相机，网页版隐藏 */
   }
   renderAll();
-  /* 恢复页签 */
-  if (cfg.lastTab === 'region') showTab('region');
-  /* 打开即定位：只要不是停在行政区页，就主动要一次位置 */
-  if (cfg.lastTab !== 'region') Src.startGps();
+  /* 恢复页签：旧版 gps/region 由 normTab 迁移到 aim/setup */
+  const bootTab = normTab(cfg.lastTab);
+  showTab(bootTab);
+  /* 默认落在对星页并主动定位；用户上次若在「位置与卫星」页，尊重页签选择 */
+  if (bootTab === 'aim') Src.startGps();
   /* 现场诊断：把启动态写进 logcat（adb logcat -s SatFinder-JS 可见） */
   bridgeLog('boot native=' + Src.isNative + ' lastTab=' + cfg.lastTab + ' locSrc=' + loc.src +
             ' sensor=' + cfg.sensor + ' lastSat=' + cfg.lastSat + '->satIdx=' + satIdx +
