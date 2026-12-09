@@ -4,7 +4,9 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -54,6 +56,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import kotlin.concurrent.thread
 import kotlin.math.max
+import java.net.HttpURLConnection
+import java.net.URL
+import org.json.JSONObject
 
 /**
  * 卫星对星助手 —— WebView 外壳。
@@ -842,6 +847,80 @@ class MainActivity : AppCompatActivity() {
         override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
     }
 
+    // ===================== 检查更新 =====================
+    /**
+     * 读取本仓库最新 Release（仓库已公开，匿名 API 可访问），
+     * 与 BuildConfig.VERSION_NAME 比较后回调页面。
+     */
+    private fun checkUpdate() {
+        thread {
+            val out = JSONObject()
+            out.put("current", BuildConfig.VERSION_NAME)
+            try {
+                val conn = URL("https://api.github.com/repos/$UPDATE_REPO/releases/latest")
+                    .openConnection() as HttpURLConnection
+                conn.connectTimeout = 10000
+                conn.readTimeout = 15000
+                conn.instanceFollowRedirects = true
+                conn.setRequestProperty("Accept", "application/vnd.github+json")
+                conn.setRequestProperty("User-Agent", "SatFinder-Android")
+                val code = conn.responseCode
+                val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader()?.use { it.readText() } ?: ""
+                conn.disconnect()
+                if (code !in 200..299) {
+                    out.put("status", "error")
+                    out.put("message", "GitHub API HTTP $code")
+                } else {
+                    val rel = JSONObject(text)
+                    val latest = rel.optString("tag_name").removePrefix("v")
+                    val page = rel.optString("html_url")
+                    var apk = ""
+                    val assets = rel.optJSONArray("assets")
+                    if (assets != null) {
+                        for (i in 0 until assets.length()) {
+                            val a = assets.optJSONObject(i) ?: continue
+                            if (a.optString("name").endsWith(".apk")) {
+                                apk = a.optString("browser_download_url")
+                                break
+                            }
+                        }
+                    }
+                    out.put("latest", latest)
+                    out.put("page", page)
+                    out.put("apk", apk)
+                    out.put("notes", rel.optString("body"))
+                    out.put("status", if (versionGreater(latest, BuildConfig.VERSION_NAME)) "update" else "latest")
+                }
+            } catch (e: Exception) {
+                out.put("status", "error")
+                out.put("message", e.message ?: e.javaClass.simpleName)
+            }
+            runJs("window.SatNative.onUpdateResult && window.SatNative.onUpdateResult(${JSONObject.quote(out.toString())})")
+        }
+    }
+
+    private fun versionGreater(a: String, b: String): Boolean {
+        fun parts(v: String) = v.trim().removePrefix("v").split(".")
+            .map { it.takeWhile { c -> c.isDigit() }.toIntOrNull() ?: 0 }
+        val pa = parts(a)
+        val pb = parts(b)
+        for (i in 0 until max(pa.size, pb.size)) {
+            val x = pa.getOrElse(i) { 0 }
+            val y = pb.getOrElse(i) { 0 }
+            if (x != y) return x > y
+        }
+        return false
+    }
+
+    private fun openUpdatePage(url: String) {
+        try {
+            val u = Uri.parse(url)
+            if (u.scheme != "https" || (u.host != "github.com" && u.host != "www.github.com")) return
+            startActivity(Intent(Intent.ACTION_VIEW, u))
+        } catch (_: Exception) {}
+    }
+
     // ===================== JS Bridge =====================
     private inner class JsBridge {
         /*
@@ -858,6 +937,9 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface fun stopCompass() { mainHandler.post { this@MainActivity.stopCompass() } }
         @JavascriptInterface fun startAr() { mainHandler.post { this@MainActivity.startArInternal() } }
         @JavascriptInterface fun stopAr() { mainHandler.post { this@MainActivity.stopArInternal() } }
+
+        @JavascriptInterface fun checkUpdate() { this@MainActivity.checkUpdate() }
+        @JavascriptInterface fun openUpdatePage(url: String) { mainHandler.post { this@MainActivity.openUpdatePage(url) } }
 
         @JavascriptInterface fun keepScreenOn(on: Boolean) {
             mainHandler.post {
@@ -882,7 +964,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         /** 需与 app/build.gradle 的 versionName 一致（tools/preflight.py 会校验）；设置页会读取显示 */
-        @JavascriptInterface fun version(): String = "1.4"
+        @JavascriptInterface fun version(): String = "1.5"
 
         /** 页面诊断日志 -> logcat（tag: SatFinder-JS） */
         @JavascriptInterface fun log(msg: String) {
@@ -966,5 +1048,6 @@ class MainActivity : AppCompatActivity() {
         private const val REQ_LOC = 1001
         private const val REQ_CAM = 1002
         private const val TAG = "SatFinder-Native"
+        private const val UPDATE_REPO = "hahaher123/SatFinder"
     }
 }

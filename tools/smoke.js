@@ -289,6 +289,20 @@ function lsAll(w) {
   /* jsdom 里没有原生桥，应退化为「网页版」；安卓端为 v<versionName> */
   assert(($('setVer').textContent || '').trim().length > 0 && ($('setVer').textContent || '') !== '--',
     '「App 版本」行已填充（不在原生壳里时应显示「网页版」）', $('setVer').textContent);
+  /* 检查更新：模拟原生回调，校验新版本/最新/失败三种状态 */
+  win.SatNative.onUpdateResult(JSON.stringify({
+    status: 'update', latest: '1.5', current: '1.4',
+    page: 'https://github.com/hahaher123/SatFinder/releases/tag/v1.5'
+  }));
+  await flush(20);
+  assert($('updInfo').textContent.indexOf('发现新版本 v1.5') >= 0, '检查更新：显示新版本', $('updInfo').textContent);
+  assert($('btnUpdate').textContent === '打开下载页', '检查更新：按钮改为打开下载页');
+  win.SatNative.onUpdateResult(JSON.stringify({ status: 'latest', latest: '1.4', current: '1.4' }));
+  await flush(20);
+  assert($('updInfo').textContent.indexOf('已是最新版本') >= 0, '检查更新：已是最新', $('updInfo').textContent);
+  win.SatNative.onUpdateResult(JSON.stringify({ status: 'error', message: 'HTTP 500' }));
+  await flush(20);
+  assert($('updInfo').textContent.indexOf('HTTP 500') >= 0, '检查更新：错误可见', $('updInfo').textContent);
   $('setDeclMode').value = 'manual';
   $('setDeclMode').dispatchEvent(new win.Event('change'));
   await flush(20);

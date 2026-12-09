@@ -71,6 +71,8 @@ function loadLoc() {
 
 /* cfg 初始化：必须在这里 —— store / DEFAULT_CFG / load 此时都已定义 */
 let cfg = load();
+/* 更新检查状态：page 非空表示已发现新版本，按钮改为打开下载页 */
+let upd = { page: '', busy: false };
 
 /* ---------------- 原生 / Web 双通道 ---------------- */
 const Native = (typeof window.SatBridge !== 'undefined') ? window.SatBridge : null;
@@ -109,6 +111,14 @@ const Src = {
   keepOn: function (v) {
     if (Native) { try { Native.keepScreenOn(v); return; } catch (e) {} }
     webKeepOn(v);
+  },
+  checkUpdate: function () {
+    if (Native) { try { Native.checkUpdate(); return; } catch (e) { bridgeLog('checkUpdate 抛异常: ' + e); } }
+    renderUpdate({ status: 'error', message: '网页版不支持检查更新' });
+  },
+  openUpdatePage: function (url) {
+    if (Native) { try { Native.openUpdatePage(url); return; } catch (e) { bridgeLog('openUpdatePage 抛异常: ' + e); } }
+    try { window.open(url, '_blank'); } catch (e) {}
   },
   beep: function (freq, ms) {
     if (Native) { try { Native.beep(freq, ms); return; } catch (e) {} }
@@ -1212,6 +1222,31 @@ function appVersion() {
   return '未知';
 }
 
+/* ---------------- 检查更新（更新源：本仓库 GitHub Release） ---------------- */
+function renderUpdate(r) {
+  if (!$('updInfo')) return;
+  upd.busy = false;
+  const btn = $('btnUpdate');
+  if (r.status === 'update') {
+    upd.page = r.page || '';
+    $('updInfo').textContent = '发现新版本 v' + r.latest + '（当前 v' + r.current + '）';
+    if (btn) btn.textContent = upd.page ? '打开下载页' : '检查更新';
+  } else if (r.status === 'latest') {
+    upd.page = '';
+    $('updInfo').textContent = '已是最新版本（v' + r.current + '）';
+    if (btn) btn.textContent = '再次检查';
+  } else {
+    upd.page = '';
+    $('updInfo').textContent = '检查失败：' + (r.message || '未知错误');
+    if (btn) btn.textContent = '重试';
+  }
+}
+window.SatNative.onUpdateResult = function (json) {
+  let r = null;
+  try { r = JSON.parse(String(json)); } catch (e) {}
+  renderUpdate(r || { status: 'error', message: '返回数据无法解析' });
+};
+
 function updateSettingInfo() {
   if ($('setVer')) $('setVer').textContent = appVersion();
   if (loc.lat === null) { $('setDeclVal').textContent = '--'; $('setDeclInfo').textContent = '未获取位置'; return; }
@@ -1305,6 +1340,14 @@ function bindUI() {
 
   $('btnSet').onclick = function () { $('settings').classList.remove('hidden'); updateSettingInfo(); };
   $('setBack').onclick = function () { $('settings').classList.add('hidden'); };
+  $('btnUpdate').onclick = function () {
+    if (upd.page) { Src.openUpdatePage(upd.page); return; }
+    if (upd.busy) { $('updInfo').textContent = '正在检查，请稍候…'; return; }
+    upd.busy = true;
+    $('updInfo').textContent = '正在连接 GitHub Release…';
+    this.textContent = '检查中…';
+    Src.checkUpdate();
+  };
   $('setAzMode').onchange = function () { cfg.azMode = this.value; save(); renderResult(); };
   $('setDeclMode').onchange = function () {
     cfg.declMode = this.value; save();
