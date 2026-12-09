@@ -33,6 +33,11 @@ import android.util.Size
 import android.view.KeyEvent
 import android.view.TextureView
 import android.view.View
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.core.content.ContextCompat
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.GeolocationPermissions
@@ -61,6 +66,8 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var web: WebView
     private lateinit var camView: TextureView
+    private lateinit var previewView: PreviewView
+    private var cameraProvider: ProcessCameraProvider? = null
     private lateinit var locationManager: LocationManager
     private lateinit var sensorManager: SensorManager
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -87,14 +94,23 @@ class MainActivity : AppCompatActivity() {
         val root = FrameLayout(this).apply {
             setBackgroundColor(android.graphics.Color.parseColor("#F2F4F7"))
         }
-        camView = TextureView(this).apply {
+        /*
+         * 相机预览交给 CameraX 的 PreviewView：
+         *  - COMPATIBLE 使用 TextureView，能垫在透明 WebView 下面；
+         *  - FILL_CENTER 等比铺满并居中裁切，框架同时处理传感器/竖屏方向，
+         *    不再手写旋转矩阵。
+         */
+        previewView = PreviewView(this).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
             )
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FILL_CENTER
             visibility = View.GONE
         }
-        camView.surfaceTextureListener = camTextureListener
-        root.addView(camView)
+        root.addView(previewView)
+        /* 旧 TextureView 不再挂到视图树，仅保留字段供已废弃的 camera2 代码编译 */
+        camView = TextureView(this)
         web = WebView(this).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
@@ -181,6 +197,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         stopGps(quiet = true)
         stopCompass()
+        try { cameraProvider?.unbindAll() } catch (_: Exception) {}
         closeCamera()
         quitCamThread()
         /* 释放 WebView：不 destroy 会泄漏整个 WebView 及其渲染进程 */
@@ -563,6 +580,8 @@ class MainActivity : AppCompatActivity() {
         camHandler = null
     }
 
+    private var cameraXPreview: Preview? = null
+
     private fun startArInternal() {
         if (ActivityCompat.checkSelfPermission(this, Manifest.permission.CAMERA) !=
             PackageManager.PERMISSION_GRANTED
@@ -572,18 +591,51 @@ class MainActivity : AppCompatActivity() {
             return
         }
         arOn = true
-        camView.visibility = View.VISIBLE
-        ensureCamThread()
-        if (camView.isAvailable) {
-            camHandler?.post { openCameraAndPreview() }
+        previewView.visibility = View.VISIBLE
+        /* 等 PreviewView 完成布局拿到真实宽高后再选流并绑定 */
+        previewView.post { if (arOn) bindCameraX() }
+    }
+
+    private fun bindCameraX() {
+        val vw = previewView.width
+        val vh = previewView.height
+        val picked = chooseCamera(vw, vh)
+        if (picked == null) {
+            runJs("window.SatNative.onArError && window.SatNative.onArError('nocamera')")
+            return
         }
-        /* SurfaceTexture 还没就绪时，listener 在 available 回调里接着开 */
+        val target = picked.second
+        val fov = picked.third
+        val future = ProcessCameraProvider.getInstance(this)
+        future.addListener({
+            try {
+                val provider = future.get()
+                cameraProvider = provider
+                val preview = Preview.Builder()
+                    .setTargetResolution(target)
+                    .build()
+                preview.setSurfaceProvider(previewView.surfaceProvider)
+                provider.unbindAll()
+                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview)
+                cameraXPreview = preview
+                android.util.Log.i(TAG,
+                    "AR CameraX bound target=${target.width}x${target.height} " +
+                    "view=${vw}x$vh fov=${fov.first}/${fov.second}")
+                if (arOn) {
+                    runJs("window.SatNative.onArReady && window.SatNative.onArReady(${fov.first},${fov.second})")
+                }
+            } catch (e: Exception) {
+                android.util.Log.e(TAG, "AR CameraX bind failed: $e")
+                runJs("window.SatNative.onArError && window.SatNative.onArError('session')")
+            }
+        }, ContextCompat.getMainExecutor(this))
     }
 
     private fun stopArInternal() {
         arOn = false
-        camView.visibility = View.GONE
-        closeCamera()
+        previewView.visibility = View.GONE
+        try { cameraProvider?.unbindAll() } catch (_: Exception) {}
+        cameraXPreview = null
     }
 
     private fun closeCamera() {
@@ -647,7 +699,6 @@ class MainActivity : AppCompatActivity() {
     /** 选一个后置摄像头，返回 camId / 预览尺寸 / 竖屏显示视场角(fovX, fovY) */
     private fun chooseCamera(viewW: Int, viewH: Int): Triple<String, Size, Pair<Double, Double>>? {
         val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        val viewAspect = if (viewW > 0) viewH.toDouble() / viewW else 2.0
         var bestId: String? = null
         var bestSize: Size? = null
         var bestScore = Double.MAX_VALUE
@@ -657,11 +708,16 @@ class MainActivity : AppCompatActivity() {
             val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: continue
             val sizes = map.getOutputSizes(SurfaceTexture::class.java) ?: continue
             for (sz in sizes) {
-                /* 预览流宽>高；竖屏显示时屏幕宽高比 ≈ sz.height/sz.width */
+                /* 预览流宽>高。竖屏下只接受常见横向像幅 16:9 / 4:3，
+                   方形或超宽流会造成严重裁切（曾误选 1086×1134 近方形流）。 */
                 val aspect = sz.height.toDouble() / sz.width
                 val area = sz.width.toDouble() * sz.height
-                if (area > 1920.0 * 1200.0) continue      // 不取超过 1080p 级别的流，省电省带宽
-                val score = Math.abs(aspect - viewAspect) * 10000 + Math.abs(area - 1920.0 * 1080.0) / 10000.0
+                if (area > 1920.0 * 1200.0) continue
+                val a169 = Math.abs(aspect - 9.0 / 16.0)
+                val a43 = Math.abs(aspect - 3.0 / 4.0)
+                val aspectPenalty = Math.min(a169, a43)
+                if (aspectPenalty > 0.06) continue
+                val score = aspectPenalty * 10000 + Math.abs(area - 1920.0 * 1080.0) / 10000.0
                 if (score < bestScore) { bestScore = score; bestId = id; bestSize = sz }
             }
             if (bestId != null && bestSize != null) {
@@ -826,7 +882,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         /** 需与 app/build.gradle 的 versionName 一致（tools/preflight.py 会校验）；设置页会读取显示 */
-        @JavascriptInterface fun version(): String = "1.5.5"
+        @JavascriptInterface fun version(): String = "1.5.6"
 
         /** 页面诊断日志 -> logcat（tag: SatFinder-JS） */
         @JavascriptInterface fun log(msg: String) {
