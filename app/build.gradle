@@ -54,6 +54,9 @@ android {
 
     androidResources { noCompress 'html', 'json' }
 
+    /* 检查更新需要读取 versionName 做版本比较 */
+    buildFeatures { buildConfig true }
+
     lint { abortOnError false; checkReleaseBuilds false }
 }
 
