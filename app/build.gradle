@@ -8,18 +8,25 @@ android {
     compileSdk 34
 
     /*
-     * 固定签名密钥（仓库内的 satfinder-signing.p12，由 tools/gen_keystore.py 生成）。
-     * Android 覆盖安装要求新旧 APK 签名一致；若用 AGP 默认的临时 debug.keystore，
-     * CI 每次构建的签名都不同 -> 安装报 INSTALL_FAILED_UPDATE_INCOMPATIBLE（签名冲突）。
+     * 签名密钥不再入库：CI 从 GitHub Actions Secrets 解码到临时目录，
+     * 通过环境变量传入。Android 覆盖安装要求新旧 APK 签名一致，
      * 换密钥后手机上已装的旧版本必须先卸载。
      */
+    def signStore = System.getenv("SIGNING_STORE_FILE")
+    def signStorePass = System.getenv("SIGNING_STORE_PASSWORD")
+    def signAlias = System.getenv("SIGNING_KEY_ALIAS")
+    def signKeyPass = System.getenv("SIGNING_KEY_PASSWORD")
+    def hasSigning = signStore && file(signStore).exists() && signStorePass && signAlias
+
     signingConfigs {
-        fixed {
-            storeFile file("$rootDir/satfinder-signing.p12")
-            storeType 'PKCS12'
-            storePassword 'satfinder'
-            keyAlias 'satfinder'
-            keyPassword 'satfinder'
+        if (hasSigning) {
+            fixed {
+                storeFile file(signStore)
+                storeType 'PKCS12'
+                storePassword signStorePass
+                keyAlias signAlias
+                keyPassword signKeyPass ?: signStorePass
+            }
         }
     }
 
@@ -27,18 +34,18 @@ android {
         applicationId 'com.kaka.satfinder'
         minSdk 26
         targetSdk 34
-        versionCode 17
-        versionName '1.6'
+        versionCode 18
+        versionName '1.7'
     }
 
     buildTypes {
         debug {
-            if (file("$rootDir/satfinder-signing.p12").exists()) {
+            if (hasSigning) {
                 signingConfig signingConfigs.fixed
             }
         }
         release {
-            if (file("$rootDir/satfinder-signing.p12").exists()) {
+            if (hasSigning) {
                 signingConfig signingConfigs.fixed
             }
             minifyEnabled false

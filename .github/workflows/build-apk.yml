@@ -16,6 +16,11 @@ jobs:
   apk:
     name: 编译 Debug APK
     runs-on: ubuntu-latest
+    env:
+      SIGNING_STORE_FILE: ${{ runner.temp }}/satfinder-release.p12
+      SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+      SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+      SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,11 +43,18 @@ jobs:
       - name: 生成 Gradle Wrapper
         run: gradle wrapper --gradle-version 8.9 --distribution-type bin
 
+      - name: 恢复签名密钥
+        run: |
+          test -n "$SIGNING_STORE_PASSWORD" || { echo "缺少 SIGNING_STORE_PASSWORD secret"; exit 1; }
+          test -n "$SIGNING_KEY_ALIAS" || { echo "缺少 SIGNING_KEY_ALIAS secret"; exit 1; }
+          printf '%s' "${{ secrets.SIGNING_KEY_BASE64 }}" | base64 -d > "$SIGNING_STORE_FILE"
+          test -s "$SIGNING_STORE_FILE" || { echo "签名密钥解码失败"; exit 1; }
+
       - name: 检查签名密钥指纹（各次构建必须一致，否则无法覆盖安装）
         run: |
-          test -f satfinder-signing.p12 || { echo "缺少 satfinder-signing.p12"; exit 1; }
-          keytool -list -v -keystore satfinder-signing.p12 -storetype PKCS12 \
-            -storepass satfinder -alias satfinder | grep -E "SHA256:|Alias name" | head -3
+          keytool -list -v -keystore "$SIGNING_STORE_FILE" -storetype PKCS12 \
+            -storepass "$SIGNING_STORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" \
+            | grep -E "SHA256:|Alias name" | head -3
 
       - name: 编译
         run: |

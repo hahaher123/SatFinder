@@ -22,3 +22,9 @@ _joblog.txt
 _tmp.bin
 build.log
 .ciout/
+
+# 签名材料不得入库
+*.p12
+*.jks
+*.keystore
+signing.properties
