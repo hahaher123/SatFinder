@@ -613,8 +613,9 @@ class MainActivity : AppCompatActivity() {
         val bh = size.height.toFloat()
         val cx = vw / 2f
         val cy = vh / 2f
-        /* 竖屏下后置相机需要把传感器图像反向旋转 sensorOrientation；
-           本机实测 rot=-90 与真实世界一致（不是 JPEG 的 +90）。 */
+        /* 竖屏下后置相机按传感器安装角顺时针旋转即可正立；
+           本机 PKR110 sensorOrientation=90，截图实测需要 +90（-90 会倒转 180）。
+           负值表示逆时针，Matrix 正角为视觉顺时针。 */
         val rot = previewRot()
         val quarter = (rot == 90f || rot == -90f || rot == 270f || rot == -270f)
         val cover = if (quarter) max(vw / bh, vh / bw) else max(vw / bw, vh / bh)
@@ -629,11 +630,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * 预览旋转角（度）。默认由所选相机的 SENSOR_ORIENTATION 推导；
+     * 预览旋转角（度）。默认直接取所选相机的 SENSOR_ORIENTATION；
      * getExternalFilesDir/sf_preview_rot.txt 可写入数字覆盖，便于真机免重编译试角度。
      */
     private fun previewRot(): Float {
-        val auto = -previewSensorOrientation.toFloat()
+        val auto = previewSensorOrientation.toFloat()
         return try {
             val f = java.io.File(getExternalFilesDir(null), "sf_preview_rot.txt")
             if (f.exists()) {
@@ -825,7 +826,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         /** 需与 app/build.gradle 的 versionName 一致（tools/preflight.py 会校验）；设置页会读取显示 */
-        @JavascriptInterface fun version(): String = "1.5.4"
+        @JavascriptInterface fun version(): String = "1.5.5"
 
         /** 页面诊断日志 -> logcat（tag: SatFinder-JS） */
         @JavascriptInterface fun log(msg: String) {
