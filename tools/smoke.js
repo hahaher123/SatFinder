@@ -178,6 +178,11 @@ function lsAll(w) {
   /* polAngle() 单元：V 原值透传；H ＝ −90° 后归一到 ±90；越界输入退化 */
   const pa = win.SATLIB.polAngle;
   assert(typeof pa === 'function', 'SATLIB.polAngle 已导出');
+  const allSats = win.SATLIB.SATS;
+  assert(allSats.length === 190, '内置卫星表合并后共 190 颗', String(allSats.length));
+  const eu = allSats.find((x) => x[2] === 'EUTELSAT 36B');
+  assert(!!eu && eu[0] === 50.5 && eu[6] === '36101' && eu[8] === '商用/民用通信',
+    '新增卫星带 NORAD/类型元数据', eu ? eu.slice(0, 9).join('|') : 'missing');
   assert(Math.abs(pa(-26.1159, 'v') + 26.1159) < 1e-9, 'V 极化角 = LNB 旋转量', String(pa(-26.1159, 'v')));
   assert(Math.abs(pa(-26.1159, 'h') - 63.8841) < 1e-3, 'H = −26.12−90 归一到 +63.88', String(pa(-26.1159, 'h')));
   assert(Math.abs(pa(26.03, 'h') + 63.97) < 1e-2, 'H = +26.03−90 归一到 −63.97', String(pa(26.03, 'h')));

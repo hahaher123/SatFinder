@@ -812,7 +812,8 @@ function renderResult() {
   const war = $('resWarn'); war.innerHTML = '';
   if (satIdx < 0) { $('resMeta').textContent = '请选择一颗卫星'; renderViews(null); return; }
   if (loc.lat === null) {
-    $('resTitle').innerHTML = esc(ALL[satIdx][1]) + '<small>' + esc(ALL[satIdx][2]) + ' · ' + ALL[satIdx][0].toFixed(1) + '°E · ' + esc(ALL[satIdx][4]) + '</small>';
+    const s0 = ALL[satIdx];
+    $('resTitle').innerHTML = esc(s0[1]) + '<small>' + (s0[2] && s0[2] !== s0[1] ? esc(s0[2]) + ' · ' : '') + s0[0].toFixed(1) + '°E · ' + esc(s0[4]) + '</small>';
     $('aAzM').textContent = '--'; $('aEl').textContent = '--'; $('aSk').textContent = '--'; $('aAzT').textContent = '真北 --';
     $('resMeta').textContent = '等待位置信息…'; renderViews(null); return;
   }
@@ -823,7 +824,9 @@ function renderResult() {
   }
   const azM = toMagAz(v.az, dcl);
   const useMag = cfg.azMode === 'mag';
-  $('resTitle').innerHTML = esc(s[1]) + '<small>' + esc(s[2]) + ' · ' + s[0].toFixed(1) + '°E · ' + esc(s[3]) + ' · ' + esc(s[4]) + '</small>';
+  /* 新增卫星暂无中文译名，cn 与 en 相同；此时副标题不再重复英文名 */
+  const enPart = (s[2] && s[2] !== s[1]) ? esc(s[2]) + ' · ' : '';
+  $('resTitle').innerHTML = esc(s[1]) + '<small>' + enPart + s[0].toFixed(1) + '°E · ' + esc(s[3]) + ' · ' + esc(s[4]) + '</small>';
   $('lblAz').textContent = useMag ? '方位角（磁北）' : '方位角（真北）';
   $('aAzM').textContent = (useMag ? azM : v.az).toFixed(1) + '°';
   $('aAzT').textContent = useMag ? ('真北 ' + v.az.toFixed(1) + '°') : ('磁北 ' + azM.toFixed(1) + '°');
@@ -836,7 +839,8 @@ function renderResult() {
   $('resMeta').innerHTML =
     '星地距离 <b>' + Math.round(v.dist).toLocaleString('en-US') + ' km</b>　极化角 ' + (pa >= 0 ? '+' : '') + pa.toFixed(1) + '°（' + (pol === 'h' ? '水平' : '垂直') + '极化，面向天线正值顺时针）<br>' +
     '磁偏角 <b>' + (dcl >= 0 ? '+' : '') + dcl.toFixed(2) + '°</b>（' + (cfg.declMode === 'manual' ? '手动' : 'WMM2025 模型，按当前日期 ' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())) + '）<br>' +
-    '观测点 ' + fmtLat(loc.lat) + ' / ' + fmtLon(loc.lon) + '　' + (loc.src === 'region' ? loc.label : (loc.src === 'gps' ? '手机 GPS' : '手动坐标'));
+    '观测点 ' + fmtLat(loc.lat) + ' / ' + fmtLon(loc.lon) + '　' + (loc.src === 'region' ? loc.label : (loc.src === 'gps' ? '手机 GPS' : '手动坐标')) +
+    (s[6] ? '<br>NORAD ' + esc(s[6]) + ' · ' + esc(s[7]) + ' · ' + esc(s[8]) + ' · 发射 ' + esc(s[9]) + ' · 倾角 ' + Number(s[10]).toFixed(2) + '° · ' + esc(s[11]) : '');
   if (v.elev < 0) war.innerHTML = '<div class="warnbox">该卫星位于本地地平线以下（仰角 ' + v.elev.toFixed(1) + '°），当前位置无法接收。</div>';
   else if (v.elev < 5) war.innerHTML = '<div class="warnbox">低仰角（' + v.elev.toFixed(1) + '°）：易受地形、树木和建筑物遮挡，实际接收需视通视条件而定。</div>';
 }
