@@ -17,7 +17,7 @@ jobs:
     name: 编译 Debug APK
     runs-on: ubuntu-latest
     env:
-      SIGNING_STORE_FILE: ${{ runner.temp }}/satfinder-release.p12
+      SIGNING_STORE_FILE: ${{ github.workspace }}/satfinder-release.p12
       SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
       SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
       SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
