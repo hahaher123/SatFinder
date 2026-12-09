@@ -1255,7 +1255,6 @@ function bindUI() {
     });
     box.appendChild(frag); box.classList.remove('hidden');
   });
-  $('btnAim').onclick = openCompass;
   $('cmpBack').onclick = closeCompass;
   $('btnAr').onclick = openAr;
   $('arBack').onclick = closeAr;

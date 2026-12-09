@@ -247,37 +247,8 @@ function lsAll(w) {
   assert($('azLeg').textContent.indexOf('开启实时方向') >= 0, '停止后图例恢复提示', $('azLeg').textContent);
   assert($('vAz').querySelectorAll('[stroke="#e34d4d"]').length === 0, '停止后红针被移除');
 
-  console.log('== 罗盘页 ==');
-  $('btnAim').dispatchEvent(new win.Event('click'));
-  await flush(30);
-  assert(!$('compass').className.includes('hidden'), '罗盘页已打开');
-  assert($('cmpTitle').textContent.indexOf('92.2') >= 0, '标题显示目标卫星', $('cmpTitle').textContent);
-  assert($('dial').querySelectorAll('#gDial line').length === 72, '刻度线 72 条', String($('dial').querySelectorAll('#gDial line').length));
-  assert(!!$('dial').querySelector('#gTarget polygon'), '目标指针已生成');
-  const gt = $('gTarget').getAttribute('transform') || '';
-  assert(/rotate\(-?[\d.]+ 150 150\)/.test(gt), '目标指针 transform 为有效数字(无NaN)', gt);
-  const gd = $('gDial').getAttribute('transform') || '';
-  assert(/rotate\(-?[\d.]+ 150 150\)/.test(gd), '刻度盘 transform 有效', gd);
-
-  win.SatNative.onCompass(200, 35, 3);
-  await flush(120);
-  const tgtAz = 215.02 + 7.56; // 磁北目标（浦东的结果不同，读取标题更准）
-  console.log('       当前朝向 200° 目标=%s', $('cmpSub').textContent);
-  assert($('deltaNum').textContent.indexOf('°') > 0, '偏差显示', $('deltaNum').textContent + ' / ' + $('deltaTxt').textContent);
-
-  // 转到正对 -> 应进入对准状态
-  // 注意：方向角是带平滑的（让指针不抖），只喂一次会停在收敛途中（残差几度，随帧数波动）。
-  // 这里多喂几次确保收敛，否则断言会随机器快慢随机红。
-  const targetAz = parseFloat($('cmpSub').textContent.match(/方位\s*([\d.]+)/)[1]);
-  for (let i = 0; i < 10; i++) { win.SatNative.onCompass(targetAz, 30, 3); await flush(80); }
-  await flush(400);
-  assert($('deltaBox').className.indexOf('lock') >= 0, '对准判定(lock)', $('deltaNum').textContent);
-  assert(Math.abs(parseFloat($('tiltNum').textContent.match(/当前\s*(-?\d+)/)[1]) - 30) <= 1, '仰角读数', $('tiltNum').textContent);
-
-  console.log('== 返回键 ==');
-  assert(win.SatApp.onBack() === true, '先关闭罗盘页');
-  await flush(20);
-  assert($('compass').className.includes('hidden'), '罗盘页已关闭');
+  console.log('== 罗盘对星入口已移除 ==');
+  assert($('btnAim') === null, '页面不再提供「开始对星 · 罗盘」按钮');
   assert(win.SatApp.onBack() === false, '无全屏页时返回 false（退出）');
 
   console.log('== 定位按钮状态同步 ==');
