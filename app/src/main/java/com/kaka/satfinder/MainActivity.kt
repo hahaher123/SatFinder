@@ -546,6 +546,8 @@ class MainActivity : AppCompatActivity() {
     private var camThread: HandlerThread? = null
     private var camHandler: Handler? = null
     private var previewSize: Size? = null
+    /** 所选后置相机的传感器安装角，预览旋转量以此为准 */
+    private var previewSensorOrientation: Int = 90
     private var pendingFov: Pair<Double, Double>? = null
 
     private fun ensureCamThread() {
@@ -592,46 +594,53 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * 竖屏铺满的旋转矩阵。
-     * TextureView 先把 buffer 拉伸铺满 view，必须再用统一的等比 cover 系数还原比例。
-     * 本机后置预览 buffer 实测需 -90° 才与真实世界方向一致；正负角不能照搬 JPEG 旋转。
+     * 竖屏全屏预览的变换矩阵。
+     *
+     * TextureView 默认把 buffer 以 fitXY 方式铺满 view：横向 16:9 的预览流被非等比
+     * 拉伸到手机竖屏，这一步就已经产生形变。只在这个结果上旋转/放大，形变会一直保留。
+     * 正确顺序（右到左作用于 buffer）：
+     *   1) 反向抵消 fitXY：postScale(bw/vw, bh/vh)
+     *   2) 按传感器安装角旋转：postRotate(rot)
+     *   3) 等比 cover 放大：postScale(s, s)，s = max(vw/bh, vh/bw)
+     * 最终整个平面只含一个统一缩放因子，任意正方形在屏幕上仍是正方形。
      */
     private fun configureTransform() {
         if (camView.width == 0 || camView.height == 0) return
         val size = previewSize ?: return
         val vw = camView.width.toFloat()
         val vh = camView.height.toFloat()
-        val bw = size.width.toFloat()   // 横向流宽（buffer）
-        val bh = size.height.toFloat()  // 横向流高（buffer）
+        val bw = size.width.toFloat()
+        val bh = size.height.toFloat()
         val cx = vw / 2f
         val cy = vh / 2f
-        /* ★ 等比 cover（2026-12-08 修正变形）：
-         * 旧代码 postScale(w2/vh, h2/vw) 分母误用了 view 尺寸，导致一个方向缩到 ~0.56、
-         * 另一个放大到 ~2.16（差 3.9 倍），画面被拉伸变形。
-         * 正解：buffer 旋转 90° 后占 (bh, bw)，用【单一】scale 等比放大铺满 view：
-         *   scale = max(vw / bh, vh / bw)
-         * 旋转角由 sf_preview_rot.txt 覆盖（默认 -90），真机可 adb push 角度当场试，免重编译。 */
+        /* 竖屏下后置相机需要把传感器图像反向旋转 sensorOrientation；
+           本机实测 rot=-90 与真实世界一致（不是 JPEG 的 +90）。 */
         val rot = previewRot()
-        /* 旋转 90/270 时 buffer 占位变成 (bh, bw)，否则仍是 (bw, bh)；
-           scale 公式随角度自适应，调试文件切角度时无需重新编译。 */
         val quarter = (rot == 90f || rot == -90f || rot == 270f || rot == -270f)
-        val s = if (quarter) max(vw / bh, vh / bw) else max(vw / bw, vh / bh)
+        val cover = if (quarter) max(vw / bh, vh / bw) else max(vw / bw, vh / bh)
         val m = Matrix()
+        m.postScale(bw / vw, bh / vh, cx, cy)   // ★ 还原 TextureView 的 fitXY 拉伸
         if (rot != 0f) m.postRotate(rot, cx, cy)
-        m.postScale(s, s, cx, cy)
+        m.postScale(cover, cover, cx, cy)       // ★ 单一等比系数铺满
         camView.setTransform(m)
-        android.util.Log.d(TAG, "AR transform view=${vw}x$vh buf=${bw}x$bh scale=$s rot=$rot")
+        android.util.Log.d(TAG,
+            "AR transform view=${vw}x$vh buf=${bw}x$bh rot=$rot cover=$cover " +
+            "pre=${bw / vw}x${bh / vh}")
     }
 
-    /** 预览旋转角（度）：优先读 getExternalFilesDir 下的调试文件，默认 -90 */
+    /**
+     * 预览旋转角（度）。默认由所选相机的 SENSOR_ORIENTATION 推导；
+     * getExternalFilesDir/sf_preview_rot.txt 可写入数字覆盖，便于真机免重编译试角度。
+     */
     private fun previewRot(): Float {
+        val auto = -previewSensorOrientation.toFloat()
         return try {
             val f = java.io.File(getExternalFilesDir(null), "sf_preview_rot.txt")
             if (f.exists()) {
                 val v = f.readText().trim().toFloatOrNull()
-                if (v != null && v >= -180f && v <= 180f) v else -90f
-            } else -90f
-        } catch (_: Exception) { -90f }
+                if (v != null && v >= -180f && v <= 180f) v else auto
+            } else auto
+        } catch (_: Exception) { auto }
     }
 
     /** 选一个后置摄像头，返回 camId / 预览尺寸 / 竖屏显示视场角(fovX, fovY) */
@@ -683,6 +692,8 @@ class MainActivity : AppCompatActivity() {
                     val fovY = Math.toDegrees(2 * Math.atan(cropW / 2 / f * vh2 / h2))
                     android.util.Log.d(TAG, "AR fov: crop=${cropW}x${
                         cropH} f=$f view=${vw2}x$vh2 cover=${w2}x$h2 -> fovX=$fovX fovY=$fovY")
+                    previewSensorOrientation =
+                        ch.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
                     return Triple(bestId, bestSize, Pair(fovX, fovY))
                 }
             }
@@ -814,7 +825,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         /** 需与 app/build.gradle 的 versionName 一致（tools/preflight.py 会校验）；设置页会读取显示 */
-        @JavascriptInterface fun version(): String = "1.5.3"
+        @JavascriptInterface fun version(): String = "1.5.4"
 
         /** 页面诊断日志 -> logcat（tag: SatFinder-JS） */
         @JavascriptInterface fun log(msg: String) {
