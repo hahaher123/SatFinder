@@ -23,6 +23,7 @@
 <nav class="tabs">
   <button class="tab on" data-tab="aim">对星</button>
   <button class="tab" data-tab="setup">位置与卫星</button>
+  <button class="tab" data-tab="ar">AR 实景</button>
 </nav>
 
 <main>
@@ -82,13 +83,30 @@
         <div class="hint" id="liveHint">开启后三视图中的红色指针即为手机当前朝向。</div>
       </div>
 
-      <div class="btns">
-        <button class="btn primary big" id="btnAr" hidden>AR 实景对星</button>
-      </div>
     </div>
   </section>
 
-  <!-- ========== 页签2：位置与卫星（按现场操作顺序） ========== -->
+  <!-- ========== 页签2：AR 实景对星 ========== -->
+  <section class="pane hidden" id="pane-ar">
+    <div class="card">
+      <h3>AR 实景对星</h3>
+      <div class="sat-title" id="arPageTitle">请选择卫星<small id="arPageSub">--</small></div>
+      <div class="meta" id="arPageMeta">请先在「位置与卫星」页确定位置与卫星。</div>
+      <div class="btns">
+        <button class="btn primary big" id="btnAr" hidden>启动 AR 实景</button>
+      </div>
+      <div class="hint">启动后抬起手机，像拍照一样用后置镜头对准目标方向；屏幕中心圆即镜头轴线，方向键提示应转动的一侧，中心键变绿即对准。</div>
+    </div>
+    <div class="card">
+      <h3>使用说明</h3>
+      <div class="hint">1. 先在「对星」页确认方位角、仰角与极化角。</div>
+      <div class="hint">2. 到室外开阔处，避免高墙、树木和金属遮挡。</div>
+      <div class="hint">3. 启动 AR 后按亮起的方向键调整手机，直到中心圆变绿。</div>
+      <div class="hint">4. 保持该朝向观察画面中心是否有遮挡，即为天线应对准的方向。</div>
+    </div>
+  </section>
+
+  <!-- ========== 页签3：位置与卫星（按现场操作顺序） ========== -->
   <section class="pane hidden" id="pane-setup">
     <div class="card" id="gpsCard">
       <h3>1 · 手机 GPS 位置</h3>

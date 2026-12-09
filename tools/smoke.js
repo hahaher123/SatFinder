@@ -86,10 +86,14 @@ function lsAll(w) {
   assert($('satSel').options.length > 0, '卫星下拉渲染', $('satSel').options.length + ' 项');
   assert($('rProv').options.length === 32, '省级下拉(31省+占位)', $('rProv').options.length + ' 项');
 
-  console.log('== 页面结构 v1.5（对星 / 位置与卫星）==');
+  console.log('== 页面结构 v1.5（对星 / 位置与卫星 / AR 实景）==');
   assert(!$('pane-aim').classList.contains('hidden'), '默认落在对星页');
   assert($('pane-setup').classList.contains('hidden'), '位置与卫星页默认隐藏');
+  assert($('pane-ar').classList.contains('hidden'), 'AR 实景页默认隐藏');
   assert(doc.querySelector('.tab[data-tab="aim"]').classList.contains('on'), '对星页签高亮');
+  assert(!!doc.querySelector('.tab[data-tab="ar"]'), '存在 AR 实景页签');
+  assert($('btnAr') !== null && $('btnAr').closest('#pane-ar') !== null,
+    'AR 启动按钮位于独立 AR 页');
   const setupOrder = Array.from($('pane-setup').children).filter((e) => e.id).map((e) => e.id).join(',');
   assert(setupOrder === 'gpsCard,satCard,regionCard', '合并页顺序：GPS → 卫星 → 行政区', setupOrder);
   assert((JSON.parse(win.localStorage.getItem('satfinder.v1') || '{}') || {}).lastTab === 'aim',
@@ -104,6 +108,14 @@ function lsAll(w) {
   doc.querySelector('.tab[data-tab="aim"]').dispatchEvent(new win.Event('click'));
   await flush(20);
   assert(!$('pane-aim').classList.contains('hidden'), '点页签切回对星页');
+  doc.querySelector('.tab[data-tab="ar"]').dispatchEvent(new win.Event('click'));
+  await flush(20);
+  assert(!$('pane-ar').classList.contains('hidden') && $('pane-aim').classList.contains('hidden'),
+    '点页签进入 AR 实景页');
+  assert((JSON.parse(win.localStorage.getItem('satfinder.v1') || '{}') || {}).lastTab === 'ar',
+    'AR 页签写入持久化');
+  doc.querySelector('.tab[data-tab="aim"]').dispatchEvent(new win.Event('click'));
+  await flush(20);
 
   console.log('== GPS 定位（mock）==');
   assert($('gLat').textContent !== '--', 'GPS 文案写入', $('gLat').textContent + ' / ' + $('gLon').textContent);

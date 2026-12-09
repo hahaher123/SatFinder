@@ -229,9 +229,10 @@ function gpsChip(text, cls) {
 }
 
 /* ---------------- 页签 ----------------
- * 两页：aim=对星（结果 + 当前目标摘要）、setup=位置与卫星（GPS / 卫星 / 行政区）。
+ * 三页：aim=对星（结果 + 当前目标摘要）、setup=位置与卫星（GPS / 卫星 / 行政区）、
+ * ar=AR 实景对星（入口 + 使用说明）。
  * 旧版存的是 gps / region，这里做一次性归一化，避免老用户升级后停在不存在的页签上。 */
-const TABS = ['aim', 'setup'];
+const TABS = ['aim', 'setup', 'ar'];
 function normTab(t) {
   if (t === 'gps') return 'aim';
   if (t === 'region') return 'setup';
@@ -267,6 +268,24 @@ function renderAimSummary() {
     $('aimLoc').textContent = src + ' · ' + fmtLat(loc.lat) + ' / ' + fmtLon(loc.lon);
   }
   $('aimSummary').classList.toggle('empty', !hasSat || loc.lat === null);
+  /* AR 独立页摘要：与「对星」页共用同一目标与位置，避免两页信息不一致 */
+  if ($('arPageTitle')) {
+    if (!hasSat) {
+      $('arPageTitle').innerHTML = '请选择卫星<small id="arPageSub">--</small>';
+      $('arPageMeta').textContent = '请先在「位置与卫星」页确定位置与卫星。';
+    } else {
+      $('arPageTitle').innerHTML = ALL[satIdx][1] +
+        '<small id="arPageSub">' + ALL[satIdx][0].toFixed(1) + '°E · ' + ALL[satIdx][4] + '</small>';
+      if (loc.lat === null) {
+        $('arPageMeta').textContent = '尚未确定观测位置，请先定位或选择行政区。';
+      } else {
+        const t = arTarget();
+        $('arPageMeta').textContent = t
+          ? '目标：方位 ' + t.az.toFixed(1) + '°　仰角 ' + t.elev.toFixed(1) + '°'
+          : '当前无法计算目标角度。';
+      }
+    }
+  }
 }
 function setLocUI() {
   renderAimSummary();
